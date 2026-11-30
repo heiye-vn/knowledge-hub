@@ -183,7 +183,7 @@ knowledge-hub/
 - **索引补偿**：ES / Neo4j 写入失败进入 `kh_index_outbox`，Worker 退避重试；可见性另有定时 + 手动巡检校正。
 - **前端质量**：TypeScript strict 全开，认证存储 / 权限工具 / 聊天消息转换有 Vitest 单测；SSE 401 复用统一刷新逻辑。
 - **迁移与引导分离**：表结构由 TypeORM migrations 版本化；`01-init.sql` 只作本地空卷快照，迁移基线幂等兼容存量库。
-- **测试与文档**：后端 38 个默认单测文件 + 前端 4 个 Vitest 测试文件（默认单测不依赖 ES / Neo4j / LLM）；23 篇开发笔记记录关键决策、易错点与验证方式。
+- **测试与文档**：前后端均配备 Vitest 单元测试（默认单测不依赖 ES / Neo4j / LLM）；`docs/dev-notes/` 持续沉淀关键决策、易错点与验证方式。
 
 ## 常用命令
 
