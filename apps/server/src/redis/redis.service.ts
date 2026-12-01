@@ -111,6 +111,26 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.client!.set(key, value);
   }
 
+  /**
+   * 仅当键不存在时写入并设置过期时间（Redis SET NX EX 原子语义）。
+   * 返回 true 表示本次抢占成功，false 表示键已存在。
+   */
+  async setNxEx(
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<boolean> {
+    this.assertAvailable();
+    const res = await this.client!.set(
+      key,
+      value,
+      'EX',
+      Math.max(1, Math.floor(ttlSeconds)),
+      'NX',
+    );
+    return res === 'OK';
+  }
+
   async del(...keys: string[]): Promise<void> {
     this.assertAvailable();
     await this.client!.del(...keys);
@@ -134,6 +154,29 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
         'return c',
       1,
       key,
+      Math.max(1, Math.floor(ttlSeconds)),
+    );
+    return Number(result);
+  }
+
+  /**
+   * 累加计数并在键尚未设置过期时间时设置 TTL（Lua 保证原子）。
+   * 用于按日累计 Token 用量等可变步长指标，避免任意步长跳过过期设置。
+   */
+  async incrementByWithTtl(
+    key: string,
+    delta: number,
+    ttlSeconds: number,
+  ): Promise<number> {
+    this.assertAvailable();
+    const safeDelta = Math.max(0, Math.floor(delta));
+    const result = await this.client!.eval(
+      "local c = redis.call('INCRBY', KEYS[1], ARGV[1])\n" +
+        "if redis.call('TTL', KEYS[1]) < 0 then redis.call('EXPIRE', KEYS[1], ARGV[2]) end\n" +
+        'return c',
+      1,
+      key,
+      safeDelta,
       Math.max(1, Math.floor(ttlSeconds)),
     );
     return Number(result);
