@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChatOpenAI } from '@langchain/openai';
+import type { ChatOpenAI } from '@langchain/openai';
+import { LlmFactory } from '../model/llm.factory.js';
 import {
   HumanMessage,
   SystemMessage,
@@ -38,7 +39,7 @@ export class ChatHistoryCompressor {
   private readonly keepMessages: number;
   private readonly compactLlm?: ChatOpenAI;
 
-  constructor(config: ConfigService) {
+  constructor(config: ConfigService, @Optional() llmFactory?: LlmFactory) {
     this.enabled =
       config.get<string>('CHAT_HISTORY_SUMMARY_ENABLED', 'true') !== 'false';
     this.triggerMessages = Number(
@@ -48,27 +49,9 @@ export class ChatHistoryCompressor {
       config.get('CHAT_HISTORY_SUMMARY_KEEP_MESSAGES', 6),
     );
 
-    const apiKey =
-      config.get<string>('LLM_API_KEY') ||
-      config.get<string>('EMBEDDING_API_KEY') ||
-      config.get<string>('OPENAI_API_KEY') ||
-      '';
-    if (!apiKey) return;
-
-    const baseURL = config.get<string>(
-      'LLM_BASE_URL',
-      'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    );
     // 摘要用独立实例：temperature 0、不开启 thinking，输出更稳更短
-    this.compactLlm = new ChatOpenAI({
-      apiKey,
-      model: config.get<string>('LLM_MODEL', 'qwen3.8-flash'),
-      temperature: 0,
-      timeout: Number(config.get('AI_CHAT_TIMEOUT_MS', 60000)),
-      maxRetries: 0,
-      useResponsesApi: false,
-      configuration: { baseURL },
-    });
+    const factory = llmFactory ?? new LlmFactory(config);
+    this.compactLlm = factory.createChat('compress') ?? undefined;
   }
 
   /** 供流式 summarizationMiddleware 复用的阈值，保证两条链路同一口径 */

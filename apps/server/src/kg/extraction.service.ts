@@ -1,9 +1,9 @@
-import { ChatOpenAI } from '@langchain/openai';
 import { BaseLanguageModelInput } from '@langchain/core/language_models/base';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { Runnable } from '@langchain/core/runnables';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { LlmFactory } from '../model/llm.factory.js';
 import {
   KgExtractionLlmOutput,
   buildExtractionSystemPrompt,
@@ -65,7 +65,10 @@ export class ExtractionService {
   /** 未配置 Key 时的原因，供日志与接口提示 */
   private readonly unavailableReason: string | null;
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() llmFactory?: LlmFactory,
+  ) {
     // 实测（历史模型 qwen-plus，已弃用）单块产出 24–38 个实体 / 20+ 条关系
     // （见 test/fixtures 实测），上限设 12 会大量触发截断。
     // 默认取 30 与真实产出一个量级；换 qwen3.8-flash 后建议重新校准。
@@ -76,36 +79,15 @@ export class ExtractionService {
       Number(config.get('KG_EXTRACT_CONCURRENCY', 3)),
     );
 
-    const apiKey =
-      config.get<string>('LLM_API_KEY') ||
-      config.get<string>('EMBEDDING_API_KEY') ||
-      config.get<string>('OPENAI_API_KEY') ||
-      '';
+    const factory = llmFactory ?? new LlmFactory(config);
+    const llm = factory.createChat('kg_extract');
 
-    if (!apiKey) {
+    if (!llm) {
       this.unavailableReason =
         '未配置 LLM_API_KEY / EMBEDDING_API_KEY / OPENAI_API_KEY';
       return;
     }
     this.unavailableReason = null;
-
-    const baseUrl =
-      config.get<string>('LLM_BASE_URL') ||
-      config.get<string>('EMBEDDING_BASE_URL') ||
-      'https://dashscope.aliyuncs.com/compatible-mode/v1';
-    const model = config.get<string>('LLM_MODEL') || 'qwen3.8-flash';
-    const timeout = Number(config.get('KG_LLM_TIMEOUT_MS', 60000));
-    const timeoutMs = Number.isFinite(timeout) && timeout > 0 ? timeout : 60000;
-
-    const llm = new ChatOpenAI({
-      apiKey,
-      model,
-      temperature: 0.1,
-      timeout: timeoutMs,
-      // 抽取失败由上层（BullMQ 重试 / 跳过该块）处理，SDK 层不重试避免放大耗时
-      maxRetries: 0,
-      configuration: { baseURL: baseUrl },
-    });
 
     this.structuredLlm = llm.withStructuredOutput(kgExtractionResultSchema, {
       name: 'extract_knowledge_graph',

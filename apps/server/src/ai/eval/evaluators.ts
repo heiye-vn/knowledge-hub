@@ -1,6 +1,10 @@
-import { ChatOpenAI } from '@langchain/openai';
+import type { ChatOpenAI } from '@langchain/openai';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { z } from 'zod';
+import {
+  configGetterFromEnv,
+  createChatOpenAI,
+} from '../../model/model-config.js';
 import type {
   ChatEvalHit,
   ChatEvalSnapshot,
@@ -461,27 +465,8 @@ let judgeLlmReady = false;
 function getJudgeLlm(): ChatOpenAI | undefined {
   if (judgeLlmReady) return judgeLlm;
   judgeLlmReady = true;
-  const apiKey =
-    process.env.LLM_API_KEY ||
-    process.env.EMBEDDING_API_KEY ||
-    process.env.OPENAI_API_KEY;
-  if (!apiKey) return undefined;
-  judgeLlm = new ChatOpenAI({
-    apiKey,
-    model:
-      process.env.EVAL_JUDGE_MODEL ||
-      process.env.LLM_MODEL ||
-      'qwen3.8-flash',
-    temperature: 0,
-    timeout: Number(process.env.AI_QUERY_REWRITE_TIMEOUT_MS ?? 20000),
-    maxRetries: 0,
-    useResponsesApi: false,
-    configuration: {
-      baseURL:
-        process.env.LLM_BASE_URL ||
-        'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    },
-  });
+  judgeLlm =
+    createChatOpenAI(configGetterFromEnv(process.env), 'judge') ?? undefined;
   return judgeLlm;
 }
 

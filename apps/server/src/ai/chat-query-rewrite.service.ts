@@ -1,6 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChatOpenAI } from '@langchain/openai';
+import { LlmFactory } from '../model/llm.factory.js';
 import {
   HumanMessage,
   SystemMessage,
@@ -179,30 +179,11 @@ export class ChatQueryRewriteService {
     ) => Promise<z.infer<typeof retryRewriteSchema>>;
   };
 
-  constructor(config: ConfigService) {
-    const apiKey =
-      config.get<string>('LLM_API_KEY') ||
-      config.get<string>('EMBEDDING_API_KEY') ||
-      config.get<string>('OPENAI_API_KEY') ||
-      '';
-    if (!apiKey) return;
+  constructor(config: ConfigService, @Optional() llmFactory?: LlmFactory) {
+    const factory = llmFactory ?? new LlmFactory(config);
+    const llm = factory.createChat('rewrite');
+    if (!llm) return;
 
-    const baseURL = config.get<string>(
-      'LLM_BASE_URL',
-      'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    );
-    const modelName = config.get<string>('LLM_MODEL', 'qwen3.8-flash');
-
-    const llm = new ChatOpenAI({
-      apiKey,
-      model: modelName,
-      temperature: 0,
-      timeout: Number(config.get('AI_QUERY_REWRITE_TIMEOUT_MS', 15000)),
-      maxRetries: 0,
-      streaming: false,
-      useResponsesApi: false,
-      configuration: { baseURL },
-    });
     this.router =
       llm.withStructuredOutput(routeSchema) as ChatQueryRewriteService['router'];
     this.grader =
