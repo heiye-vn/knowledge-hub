@@ -127,8 +127,7 @@ curl -s "localhost:3000/kg/neighbors?name=财务部"
 图谱的**对话检索**（`retrieveForChat`，feat-v18 Graph RAG）单记在
 [graph-rag.md](./graph-rag.md)。
 
-1. **无任务状态查询接口**：BullMQ 有 jobId 但没有 `GET /kg/tasks/:id`，前端只能看日志。
-   已登记到 TODO.md；与 `rag.reindex` 共用一套状态查询更划算，别做两份。
+1. ~~无任务状态查询接口~~：已由统一 `GET /tasks/:taskId` 覆盖（见 [queue-task-status.md](./queue-task-status.md)）。
 2. **关系噪声**：实测存在 LLM 产出「引用不存在实体」的关系（如某块 raw 38 关系 → kept 2），
    靠挂空实体过滤兜住，宁可少写不写悬空边。要提精度需换更大模型或加实体链接（entity linking）。
 3. **无增量更新**：文档只改了几段也会全篇重抽（token 成本线性于全文字数）。

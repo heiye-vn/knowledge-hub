@@ -89,3 +89,25 @@ RETURN e
 - 可见性变更的就地更新失败仅记 warn 日志，缺少自动补偿；可考虑把失败文档投递到重建索引队列
 - 团队负责人若不在成员表中，依赖 `kh_team.leader_id` 单独查询，后续若引入「团队继承 / 父团队可见」需一并扩展 `listAccessibleTeamIds`
 - 关系已记录 `sourceChunkIds` 并严格过滤，但存量边在升级前没有来源；上线后必须执行一次全量图谱重建（`POST /kg/build`）补齐，否则旧边不会返回
+
+---
+
+## 八、 安全基线升级：检索去豁免与特权查阅审计（2026-11-29，T6）
+
+### 8.1 现象与问题
+- 旧版 `accessFromUser(user)` 无条件对 `ROLE_ADMIN` 与 `ROLE_REVIEWER` 赋予 `unrestricted: true`。
+- 结果是：管理员或审核员在 AI 问答 / RAG / 文档全文搜索 / KG 图谱中会直接把**全公司任何员工的私有草稿或未公开团队文档**作为回答依据召回；同时 `ROLE_REVIEWER` 在文档列表中能看到本部门之外的私有文档。
+
+### 8.2 解法：`retrieve` vs `manage` 语义拆分 + 特权审计
+1. **`accessFromUser(user, purpose = 'retrieve')`**：
+   - `'retrieve'`（所有检索、AI 对话、知识图谱端点）：**彻底取消全部角色豁免**（`unrestricted: false`），管理员与审核员也只能检索「自己写的 ∪ 已发布公开 ∪ 已发布所在团队」；
+   - `'manage'`（管理端文档列表、详情、源文件、内嵌图片、历史版本、切块、收藏/分享权限校验）：
+     - `ROLE_ADMIN` 保留 `unrestricted: true` 以便监管排障，但由 `isAdminPrivilegeRead(doc, user)` 判定是否在普通视角外特权访问，**命中则强制写 `admin_view_private` 审计日志**（覆盖 `GET /documents/:id`、`/source`、`/assets/:assetId`[按 `(actorId, docId)` 经 Redis `SET NX EX 60` 做 60s 去重，Redis 异常时 fail-open]、`/versions/:versionId`、`/chunks` 全部 5 个内容入口）；
+     - `ROLE_REVIEWER` 在 `UserService.buildAuthUser` 仅当其为非 Admin 审核员时预加载展开后的 `reviewTeamIds` / `reviewCategoryIds`，在 `'manage'` 视角下额外放行其负责团队/分类的**待审核/已发布**文档，不放行他人草稿与范围外私有文档。
+2. **审计可观测补齐**：
+   - `AuditLogService.record()` 写入失败改记 `logger.warn`；新增管理员分页接口 `GET /audit/logs/page`（保持 `GET /audit/logs` 返回纯数组兼容首页看板）；前端看板补齐 `admin_view_private` 中文标签；
+   - `apps/server/src/ai/eval/run-experiment.ts` 增加 `EVAL_TEAM_IDS` 适配去豁免后的评测运行。
+
+### 8.3 如何验证
+- 单元验证：`document-access.spec.ts`、`audit-log.service.spec.ts`、`document.service.spec.ts`、`document-import.service.spec.ts`、`document-version.service.spec.ts`、`ai-chat.service.spec.ts` 均已覆盖上述全部边界；
+- 执行 `pnpm typecheck:server`、`pnpm build:server`、`pnpm --filter @knowledge-hub/server lint`、`pnpm test:server` 均全量通过。

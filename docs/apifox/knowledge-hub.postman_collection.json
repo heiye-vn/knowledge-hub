@@ -324,7 +324,7 @@
                 "{{docId}}"
               ]
             },
-            "description": "返回 kh_document 元数据 + kh_document_content 正文 content（单库两表直查）。\n\nstatus 含义：0 草稿 / 1 已发布 / 2 已归档（终态）/ 3 待审核。"
+            "description": "返回 kh_document 元数据 + kh_document_content 正文 content（单库两表直查）。\n\nstatus 含义：0 草稿 / 1 已发布 / 2 已归档（终态）/ 3 待审核。\n\n**安全与审计（T6）**：\n- 普通用户：本人 ∪ 已发布公开 ∪ 已发布同团队；\n- 审核员：额外放行负责团队/分类下的待审或已发布文档；\n- 管理员：可查阅任意文档，但查阅他人非公开/非同团队/未发布私有文档时强制写入 `admin_view_private` 审计日志（同样覆盖 `/source`、`/assets/:assetId`[60s去重]、`/versions/:versionId` 与 `/chunks`）。"
           }
         },
         {
@@ -343,7 +343,7 @@
                 "chunks"
               ]
             },
-            "description": "从 ES `kh_chunk` 索引按 `chunk_index` 升序返回当前文档的全部切块（排除 `embedding` 向量字段），并校验当前用户对该文档的读取权限。\n\n返回：{ documentId, documentStatus, indexed, totalChunks, indexedAt, items: [{ chunkId, chunkIndex, totalChunks, heading, content, charLength, indexedAt }] }。\n\n草稿 / 待审核 / 已归档或 ES 关闭时返回 `indexed: false` 与空列表 `items: []`，不报错。"
+            "description": "从 ES `kh_chunk` 索引按 `chunk_index` 升序返回当前文档的全部切块（排除 `embedding` 向量字段），并校验当前用户对该文档的管理端读取权限。\n\n返回：{ documentId, documentStatus, indexed, totalChunks, indexedAt, items: [{ chunkId, chunkIndex, totalChunks, heading, content, charLength, indexedAt }] }。\n\n草稿 / 待审核 / 已归档或 ES 关闭时返回 `indexed: false` 与空列表 `items: []`，不报错。\n管理员特权查阅他人私有文档切块时会记录 `admin_view_private` 审计日志。"
           }
         },
         {
@@ -814,7 +814,7 @@
                 }
               ]
             },
-            "description": "审核员工作台列表。status=pending（默认，省略同义）/ approved / rejected。\n返回 { items, total, page, pageSize }，按提交时间倒序。\n每条任务额外关联返回 documentTitle / authorName / categoryName / documentStatus / documentDeleted 字段（文档已软删时 documentDeleted=true）。"
+            "description": "审核员工作台列表。status=pending（默认，省略同义）/ approved / rejected。\n返回 { items, total, page, pageSize }，按提交时间倒序。\n\n**T5 审核范围限定**：\n- ROLE_REVIEWER 仅返回文档 teamId/categoryId 命中其 kh_review_scope 负责范围的任务（未配置范围则返回空列表；pending 队列自动排除本人提交的文档）；\n- ROLE_ADMIN 可查看全部任务，pending 列表下无任何启用审核员匹配的文档会标记 `unassigned: true`。\n\n每条任务关联返回 documentTitle / authorId / authorName / categoryName / teamId / teamName / documentStatus / documentDeleted / isSelfAuthored / unassigned 字段。"
           }
         },
         {
@@ -834,7 +834,7 @@
                 "pending-count"
               ]
             },
-            "description": "工作台角标用的计数（纯数字）。"
+            "description": "工作台角标用的计数（纯数字）。\n与审核任务列表同口径：ROLE_REVIEWER 仅统计命中其团队/分类审核范围且非本人提交的待审数；ROLE_ADMIN 统计全量。"
           }
         },
         {
@@ -860,10 +860,10 @@
                 "approve"
               ]
             },
-            "description": "审核通过 → 文档置为已发布（status=1）并同步建三条索引：\nRAG 向量块（indexed / chunks）、文档级搜索（searchIndexed）、KG 建图入队（kgQueued）。\n\n审核流水与文档状态在同一个 PG 事务里提交；索引构建在事务外，万一失败文档已是已发布状态，可用 POST /rag/reindex 兜底重建。\nreviewComment / reviewerId / reviewerName 均为可选（项目尚未接入鉴权，审核人暂由调用方传入，接入登录后改为从登录态取值）。\n重复处理同一任务返回 400「该审核任务已处理」。",
+            "description": "审核通过 → 文档置为已发布（status=1）并同步建三条索引：\nRAG 向量块（indexed / chunks）、文档级搜索（searchIndexed）、KG 建图入队（kgQueued）。\n\n审核流水与文档状态在同一个 PG 事务里提交；索引构建在事务外，万一失败文档已是已发布状态，可用 POST /rag/reindex 兜底重建。\n审核人身份（ID/姓名）自动从登录态 JWT 提取。\n\n**权限与校验**：\n- 严禁自审（含 ROLE_ADMIN）：文档 authorId === 当前用户时返回 403「不允许审核自己提交的文档」；\n- ROLE_REVIEWER 越权审批范围外文档返回 403「该文档不在您的审核负责范围内」；\n- 重复处理同一任务返回 400「该审核任务已处理」。",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"reviewComment\": \"内容符合规范，准予发布\",\n  \"reviewerId\": \"20001\",\n  \"reviewerName\": \"审核员张三\"\n}",
+              "raw": "{\n  \"reviewComment\": \"内容符合规范，准予发布\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -895,10 +895,10 @@
                 "reject"
               ]
             },
-            "description": "审核驳回 → 文档回草稿（status=0），作者改稿后可再次 submit / publish。\n**reviewComment 必填**，空串会返回 400「驳回意见不能为空」。\n驳回不再清索引：若这次提审来自已发布，索引在提审时已经清掉了。",
+            "description": "审核驳回 → 文档回草稿（status=0），作者改稿后可再次 submit / publish。\n**reviewComment 必填**，空串会返回 400「驳回意见不能为空」。\n驳回不再清索引：若这次提审来自已发布，索引在提审时已经清掉了。\n\n**权限与校验**：同样严格执行禁止自审（含 ROLE_ADMIN）与审核员团队/分类范围校验（越权返回 403）。",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"reviewComment\": \"请补充操作步骤与负责人信息\",\n  \"reviewerId\": \"20001\",\n  \"reviewerName\": \"审核员张三\"\n}",
+              "raw": "{\n  \"reviewComment\": \"请补充操作步骤与负责人信息\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1141,7 +1141,7 @@
                 "chat"
               ]
             },
-            "description": "Agentic RAG 对话：意图路由（闲聊/偏好/知识库/联网/先库后网）→ 混合检索 + 切题评估 → 不足改写再查（最多一次）→ 按需联网 → [n] 引用溯源。\n\n请求：{ content: 必填问题, topK: 1~10 召回块数（默认 5）, mode: hybrid|vector|keyword（默认 hybrid）, sessionId 可选 }。\n返回 { answer, sources }：answer 句末带 [n] 标注；sources 只含实际被引用的资料，\n每条 { index, documentId, documentTitle, heading, excerpt(200字), score }。\n\n降级：纯知识库检索两轮仍不足直接返回「知识库里没有相关内容。」不调 LLM；评估失败按有召回放行；检索异常折叠为无内容。\n鉴权：search 权限码。SSE 流式版本见 /ai/chat/stream。"
+            "description": "Agentic RAG 对话：意图路由（闲聊/偏好/知识库/联网/先库后网）→ 混合检索 + 切题评估 → 不足改写再查（最多一次）→ 按需联网 → [n] 引用溯源。\n\n请求：{ content: 必填问题, topK: 1~10 召回块数（默认 5）, mode: hybrid|vector|keyword（默认 hybrid）, sessionId 可选 }。\n返回 { answer, sources }：answer 句末带 [n] 标注；sources 只含实际被引用的资料，\n每条 { index, documentId, documentTitle, heading, excerpt(200字), score }。\n\n限流与配额：按登录用户每分钟最多 10 次（CHAT_RATE_LIMIT_PER_MINUTE 可配）并受 CHAT_DAILY_TOKEN_QUOTA 日额度约束，超限返回 429。\n降级：纯知识库检索两轮仍不足直接返回「知识库里没有相关内容。」不调 LLM；评估失败按有召回放行；检索异常折叠为无内容。\n鉴权：search 权限码。SSE 流式版本见 /ai/chat/stream。"
           },
           "description": "\n【可见性过滤（feat-v15）】结果仅包含 自己写的 ∪ 已发布公开 ∪ 已发布且所在团队 的文档；管理员/审核员不限。检索侧在召回前过滤，不影响相关度打分。"
         },
@@ -1175,7 +1175,7 @@
                 "stream"
               ]
             },
-            "description": "流式 Agentic RAG（SSE）：按意图挂载 retrieve_knowledge / rewrite_query / web_search，由 Agent 自主循环后经 UI Message Stream 协议逐帧写回，前端 useChat 消费。\n\n请求体为 useChat 的 UI Message 数组：messages[].parts[] 取最后一条 user 文本；sessionId 可选（续聊）；topK 1-10（默认 5）；mode hybrid|vector|keyword（默认 hybrid）。\nid / trigger / messageId 为 SDK 自动附加字段，服务端 @Allow 放行（forbidNonWhitelisted 下必须显式声明）。\n\n事件序列：start → data-session（sessionId，新会话自动建并以首问为标题）→ data-status(intent) → data-intent → data-eval / tool-* / data-sources / source-document → reasoning / text-delta → finish。\n约束：知识库检索最多两次；纯知识库不足时明确说没有且不联网；kb_then_web 先库后网；闲聊/偏好不挂检索工具。\n落库在流结束后进行（尽力而为）：按 [n] 抽被引用资料存入本人会话。\n\n依赖：LLM_API_KEY（或回退链）+ LLM_ENABLE_THINKING（默认 true，思考内容走 reasoning 事件）；联网按 WEB_SEARCH_PROVIDERS 顺序尝试 Bocha/Tavily，前一个失败自动切下一个，全部失败时返回合并错误由模型转述，不阻断问答。\n鉴权：search 权限码。响应为 text/event-stream，绕过全局信封；传非法 sessionId 开场即 404。"
+            "description": "流式 Agentic RAG（SSE）：按意图挂载 retrieve_knowledge / rewrite_query / web_search，由 Agent 自主循环后经 UI Message Stream 协议逐帧写回，前端 useChat 消费。\n\n请求体为 useChat 的 UI Message 数组：messages[].parts[] 取最后一条 user 文本；sessionId 可选（续聊）；topK 1-10（默认 5）；mode hybrid|vector|keyword（默认 hybrid）。\nid / trigger / messageId 为 SDK 自动附加字段，服务端 @Allow 放行（forbidNonWhitelisted 下必须显式声明）。\n\n事件序列：start → data-session（sessionId，新会话自动建并以首问为标题）→ data-status(intent) → data-intent → data-eval / tool-* / data-sources / source-document → reasoning / text-delta → finish。\n约束：知识库检索最多两次；纯知识库不足时明确说没有且不联网；kb_then_web 先库后网；闲聊/偏好不挂检索工具。\n落库在流结束后进行（尽力而为）：按 [n] 抽被引用资料存入本人会话。\n限流与配额：按登录用户每分钟最多 10 次（CHAT_RATE_LIMIT_PER_MINUTE）并检查 CHAT_DAILY_TOKEN_QUOTA，超限在建立流前直接返回 HTTP 429。\n\n依赖：LLM_API_KEY（或回退链）+ LLM_ENABLE_THINKING（默认 true，思考内容走 reasoning 事件）；联网按 WEB_SEARCH_PROVIDERS 顺序尝试 Bocha/Tavily，前一个失败自动切下一个，全部失败时返回合并错误由模型转述，不阻断问答。\n鉴权：search 权限码。响应为 text/event-stream，绕过全局信封；传非法 sessionId 开场即 404。"
           },
           "description": "\n【可见性过滤（feat-v15）】结果仅包含 自己写的 ∪ 已发布公开 ∪ 已发布且所在团队 的文档；管理员/审核员不限。检索侧在召回前过滤，不影响相关度打分。"
         }
@@ -2388,6 +2388,67 @@
             }
           },
           "name": "全量替换用户直接权限（需 system:user）"
+        },
+        {
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}/review-scopes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}",
+                "review-scopes"
+              ]
+            },
+            "description": "查询指定用户的审核负责范围配置（团队与分类列表，含 scopeName 名称补全与 includeChildren 标记）。需 system:user 权限码。"
+          },
+          "name": "查询用户审核范围（需 system:user）"
+        },
+        {
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}/review-scopes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{userId}}",
+                "review-scopes"
+              ]
+            },
+            "description": "整体替换指定用户的审核负责范围（传空数组即清空）。\n- scopeType: 1=团队，2=文档分类\n- scopeId: 团队 ID 或分类 ID（会校验存在性且未删除）\n- includeChildren: 是否向下包含子团队/子分类（默认 true）\n命中负责团队或分类之一即具备该文档审核权；所有角色均不可审核本人提交的文档。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"scopeType\": 1,\n      \"scopeId\": \"{{teamId}}\",\n      \"includeChildren\": true\n    },\n    {\n      \"scopeType\": 2,\n      \"scopeId\": \"1\",\n      \"includeChildren\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "name": "整体替换用户审核范围（需 system:user）"
         },
         {
           "request": {
@@ -3895,6 +3956,61 @@
       ]
     },
     {
+      "name": "LLM 用量与配额（T4）",
+      "item": [
+        {
+          "name": "LLM Token 用量汇总",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/ai/usage/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "usage",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "startDate",
+                  "value": "2026-11-23",
+                  "description": "起始日期 YYYY-MM-DD（默认近 7 天）",
+                  "disabled": true
+                },
+                {
+                  "key": "endDate",
+                  "value": "2026-11-29",
+                  "description": "结束日期 YYYY-MM-DD（默认今天，跨度上限 90 天）",
+                  "disabled": true
+                },
+                {
+                  "key": "userId",
+                  "value": "{{userId}}",
+                  "description": "按触发用户 ID 筛选",
+                  "disabled": true
+                },
+                {
+                  "key": "purpose",
+                  "value": "chat",
+                  "description": "按调用用途筛选：chat / route / rewrite / compress / memory / kg_extract / judge",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "按日期区间（默认近 7 天，最长 90 天）、用户与调用用途聚合统计 LLM Token 消耗（kh_llm_usage）。返回 { range, totals, byPurpose, byDay, topUsers }，其中 estimatedCalls 标示未返回真实 usage_metadata 时按估算兜底的次数。\n\n鉴权：system:usage 权限码（管理员默认放行）。"
+          }
+        }
+      ]
+    },
+    {
       "name": "审计日志（近期操作记录）",
       "item": [
         {
@@ -3919,7 +4035,73 @@
                 }
               ]
             },
-            "description": "首页「近期操作记录」表格数据源。\n\n记录范围：文档创建/更新/删除/发布/提交审核/归档 + 审核通过/驳回（写操作，读操作不入库）。\n\n可见性：管理员看全部，普通用户只看自己的操作（避免推断他人私有文档）。\n\n响应：[{ id, actorId, actorName, action, targetType, targetId, targetName, detail, createdAt }]，按时间倒序。"
+            "description": "首页「近期操作记录」表格数据源。\n\n记录范围：文档创建/更新/删除/发布/提交审核/撤回提审/归档 + 审核通过/驳回 + 管理员特权查阅私有文档（`admin_view_private`，覆盖详情/源文件/内嵌图片[60s去重]/历史版本/切块）。\n\n可见性：管理员看全部，普通用户只看自己的操作（避免推断他人私有文档）。\n\n响应：[{ id, actorId, actorName, action, targetType, targetId, targetName, detail, createdAt, targetExists }]，按时间倒序。"
+          }
+        },
+        {
+          "name": "分页检索审计日志（管理员）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/audit/logs/page?page=1&pageSize=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "audit",
+                "logs",
+                "page"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "页码，默认 1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20",
+                  "description": "每页条数 1–100，默认 20"
+                },
+                {
+                  "key": "action",
+                  "value": "admin_view_private",
+                  "description": "按操作类型筛选，如 admin_view_private / create / approve",
+                  "disabled": true
+                },
+                {
+                  "key": "actorId",
+                  "value": "{{userId}}",
+                  "description": "按操作人用户 ID 筛选",
+                  "disabled": true
+                },
+                {
+                  "key": "targetId",
+                  "value": "{{docId}}",
+                  "description": "按目标对象（如文档）ID 筛选",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01T00:00:00Z",
+                  "description": "起始时间（ISO 8601）",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-11-30T23:59:59Z",
+                  "description": "截止时间（ISO 8601）",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "管理员审计追溯入口（需 ROLE_ADMIN）。\n\n支持按操作类型（例如 `action=admin_view_private` 审查管理员特权查阅私有文档流水）、操作人 ID、目标文档 ID 及时间范围分页检索。\n\n返回：{ items, total, page, pageSize }。"
           }
         }
       ]

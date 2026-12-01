@@ -32,6 +32,7 @@
 | 文件 | 类型 | 完成时间 | 核心看点 |
 | :--- | :--- | :--- | :--- |
 | [rag-pipeline.md](./rag-pipeline.md) | 功能模块 · RAG 索引与检索管线 | 2026-09-19 | **kNN 必然返回 topK 条**；IK 装了≠生效；原生 RRF 需商业 license；换模型必须重索引 |
+| [reference-project-alignment.md](./reference-project-alignment.md) | 方法论 · 与参考项目 `knowledge-hub-backend` 的对照策略 | 2026-09-19 | **三层判断法（模式照搬 / 实现可换 / 缺陷必改）**；服务刻意同名保可对照性；分叉必须登记防漂移；收尾三件套 `typecheck + test + lint` 缺一不可（build 不含 spec 查不出测试类型错） |
 | [async-reindex-pipeline.md](./async-reindex-pipeline.md) | 功能模块 · 异步重建索引管线（阶段二） | 2026-09-19 | **`new Queue()` 连不上也返回实例**（接口会假装可用）；连接错误刷屏需节流；实测证明单次发布不慢，故采用方案 B |
 | [search-index.md](./search-index.md) | 功能模块 · 文档级搜索索引（ES `kh_document`） | 2026-09-20 | **两条索引可用性要分开判定**；同步 vs 异步按「单篇耗时」分层而非二选一；ES 需显式指定 IK 分词器 |
 | [kg-graph.md](./kg-graph.md) | 功能模块 · KG 知识图谱（LLM 抽取 + Neo4j） | 2026-09-20 | **实测揪出三个真 bug**：先截断后校验误杀关系、跨块关系补不回、同形异码（⼯ U+2F2F）；单块抽取实测 19~57s，KG 必须异步 |
@@ -46,11 +47,14 @@
 | [queue-task-status.md](./queue-task-status.md) | 功能模块 · 队列任务状态查询（`GET /tasks/:taskId`） | 2026-09-28 | **`removeOnComplete: true` 会让「查完成任务」永远 404**；Redis 断连时 getJob 无限挂起必须加超时；jobId 全局唯一 → 两队列各查一次先命中先用 |
 | [user-module.md](./user-module.md) | 功能模块 · 用户模块完善（邮箱激活 / 重置密码 / 用户角色管理） | 2026-09-28 | **fail-open 与 fail-closed 按功能性质分流**（验证类 503 绝不放行）；激活 token 双键互指防旧链接复活；TTL 反推 60s 冷却省一个键；发信失败必须回滚 Redis 态 |
 | [rbac.md](./rbac.md) | 功能模块 · RBAC 权限系统 + 团队组织架构（feat-v9） | 2026-09-30 | **权限码要生效就不能再叠 @Roles**（细粒度权限码防架空）；`@Public` + 类级角色声明会让公开接口 403；绑定必须事务化；权限 ID 校验的去重陷阱 |
+| [rag-rerank-and-chat.md](./rag-rerank-and-chat.md) | 功能模块 · RAG 精排与 AI 对话引用溯源（feat-v11） | 2026-09-30 | **rerank 永远不能搞挂检索**（四层降级全返 null 回退 RRF）；精排放 PG 兜底后不浪费额度；sources 抽 `[n]` 只返被引用条目；vitest 不做类型检查，构造函数加参 spec 编译错照样绿 |
 | [kg-overview-and-cors.md](./kg-overview-and-cors.md) | 功能模块 · 全景图谱与跨域配置（feat-v12） | 2026-10-04 | **CORS 白名单防御**；图谱路由收敛 `/kg`；Cypher tags 持久化与 Neo4j 时间格式统一；异常可观测不吞错 |
 | [chat-sessions.md](./chat-sessions.md) | 功能模块 · AI 对话会话持久化（feat-v13） | 2026-10-07 | **落库尽力而为**（回答已生成就不因存储故障丢失）；越权与不存在统一 404；外键 CASCADE 就不用应用层重复防御；标题自动生成只覆盖默认名 |
 | [ai-streaming.md](./ai-streaming.md) | 功能模块 · AI 流式对话（SSE + useChat，feat-v14） | 2026-10-09 | **toUIMessageStream 要关 sendStart/Finish** 防双发；DTO 必须放行 useChat 附加字段否则 400；百炼思考内容要流上原位改写；vite 代理必须 timeout:0 |
 | [account-activation-governance.md](./account-activation-governance.md) | 功能模块 · 账号激活治理（重发激活邮件 / 未激活账号过期清理） | 2026-10-05 | **公开端点凭密码证明归属**防邮件轰炸；TTL 反推冷却、发信失败回滚 token；清理前核对所有 `email_verified=0` 写入点防误删；QueryBuilder update 需手动带 `updatedAt` |
-| [document-visibility.md](./document-visibility.md) | 功能模块 · 文档检索可见性控制（feat-v15） | 2026-10-11 | **存量回填防误杀**；ES 过滤必须挂 filter 上下文；Cypher 实体要沿 MENTIONS 穿透；就地更新与重建互斥 |
+| [document-visibility.md](./document-visibility.md) | 功能模块 · 文档检索可见性控制（feat-v15 / T6） | 2026-11-29 | **检索去豁免（`retrieve` vs `manage`）**；管理员特权查阅 5 入口写 `admin_view_private`；ES 过滤挂 filter 上下文；Cypher 沿 MENTIONS 穿透 |
+| [llm-usage-quota.md](./llm-usage-quota.md) | 安全与成本 · 统一模型层、注入隔离与 Token 配额（T2–T4） | 2026-11-29 | **`ConfigService` DI 忌用联合类型**；XML 闭合标签转义；流式 usage 默认关并用本地估算兜底；Redis Lua `INCRBY+TTL` 配额与限流 |
+| [review-scope.md](./review-scope.md) | 安全与流程 · 按团队/分类限定审核范围（T5） | 2026-11-29 | **独立 `ReviewScopeModule` 破环依赖**；全角色禁止自审；内存建树 BFS 展开子孙节点；无匹配审核人进管理员兜底队列 |
 | [chat-memory.md](./chat-memory.md) | 功能模块 · 对话记忆与检索改写（feat-v16，feat-v22 加固） | 2026-11-09 | **覆盖写会丢并发轮次**→改 List 追加；条数管不住长回答，需 token 预算双闸；user 层永久累积必须设注入上限；Mem0 `delete` 不校验归属；`deleteAll` 无法只删 runId 为空 |
 | [mem0-selfhost.md](./mem0-selfhost.md) | 基础设施 · Mem0 自托管契约验证（feat-v22） | 2026-11-09 | **`AND` 组合过滤是唯一静默出错项**（不支持会把长期画像当会话上下文）；10 条能力逐条给判据；切换前必跑 `test/manual/mem0-contract.md` |
 | [agentic-rag.md](./agentic-rag.md) | 功能模块 · Agentic RAG（feat-v17） | 2026-10-24 | **路由 fail-closed、评估 fail-open**；不切题命中必须在数据层清空；检索上限用闭包计数；内部结构化输出必须隔离 callbacks；多段 `data-sources` 取最后一个非空 |

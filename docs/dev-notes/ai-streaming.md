@@ -87,6 +87,7 @@ onFinish: 拼 answer → 抽 [n] 引用 → appendTurn 落库（尽力而为）
 （createAgent / tool / modelCallLimitMiddleware 构造成功）。其余见 docs/TODO.md：
 1. 流式接口 401 不会自动刷新令牌——`DefaultChatTransport` 自管 fetch，
    绕过了 client.ts 的刷新拦截，过期需手动重登（待后续统一流式传输层拦截器）。
-2. `@langchain/core` peer 要求 ^1.2.17、实装 1.2.11，冒烟兼容；
-   升级待沙箱装依赖回合执行。
+2. ~~`@langchain/core` peer 要求 ^1.2.17、实装 1.2.11，冒烟兼容；升级待沙箱装依赖回合执行~~：
+   已解决——`apps/server/package.json` 已声明 `^1.2.5`（`@langchain/core`）/`^1.5.10`（`langchain`），
+   运行环境经全链路验证通过（含 feat-v17~v22 的流式/Agent/记忆等特性）。
 3. 联网搜索需配置 `BOCHA_API_KEY` 或 `TAVILY_API_KEY`；都未配置时为显式降级非故障。

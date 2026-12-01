@@ -58,10 +58,9 @@
 pnpm 开了 `auto-install-peers`，会装上但**提升到工作区根 `node_modules`**，
 不在 `apps/server/node_modules` 下——所以按应用目录去找会以为没装。
 
-⚠️ **依赖提升属于实现细节**：建议补一条
-`pnpm --filter @knowledge-hub/server add ioredis`
-把它显式声明为直接依赖，避免以后提升策略变化导致运行时才炸。
-（本次尝试执行时被沙箱的批量删除保护拦截，未成功，留待后续。）
+✅ **后续已补**（2026-11 复核）：`ioredis` 已显式声明为 `apps/server/package.json` 直接依赖
+（`^6.0.0`），提升策略变化不再构成风险。上述「peer 依赖被 pnpm 提升到工作区根目录」
+的观察依然成立——按应用目录查找会误判为未安装。
 
 ## 【易错】Worker 的连接要关掉重试上限
 

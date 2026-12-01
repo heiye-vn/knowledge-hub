@@ -198,7 +198,6 @@ docker exec -i knowledge_hub_postgres psql -U user -d knowledge_hub < init-scrip
 ## 九、 已知局限与后续演进
 
 - **每请求权限计算的高并发缓存（Redis）**：目前每请求通过 2~3 条 SQL 连表计算权限（`direct ∪ role`），以此换取改完权限「即时生效」的极致一致性。后续进入高并发压测阶段时，可引入 Redis 缓存键 `user:perm:${userId}`（短 TTL 10~30 分钟），并在角色/用户权限分配时主动淘汰（Cache Eviction）。
-- **树形结构的构建复杂度优化**：当前 `PermissionService.getTree()` 与 `TeamService.getTree()` 采用内存递归 `filter`（$O(N^2)$），在当前几十至几百个节点规模下耗时小于 1ms。若后续组织架构和权限节点规模扩展至数千级，可重构成基于 `Map<parentId, children[]>` 的单次遍历构建（$O(N)$）。
 - **超管通配权限码与动态扩展**：`getUserPermissionCodes` 在用户是管理员时，除了注入预置常量权限集合，额外追加了 `'*'` 通配符，便于前端统一识别超管对后台动态新增菜单/按钮的全量放行。
 - **权限树只做分类，不继承**：`parent_id` 无业务含义，拥有父权限 ≠ 拥有子权限。目前前端需要自己按 code 枚举，后续若要「授予父即含子」需改数据模型。
 - **`document:*` 权限码已在 feat-v10 接线到业务接口**：此前只有前端语义，已在 feat-v10 完成业务接口的细粒度挂载。挂载映射：create / upload→`document:create`，list / findOne /

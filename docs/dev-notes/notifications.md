@@ -42,6 +42,7 @@ AppLayout 监听后立即重拉，避免必须等下一轮轮询。
 
 联调广播接收人时发现服务端返回 `{ list, total }`，而前端 `PageResult` 约定是 `{ items, total }`，
 用户管理页因此一直在读 `undefined`。本次统一改成 `items`，并同步 `UserService.pageUsers` 的返回类型。
+（2026-11-30 复核：`user.service.ts:397` 现为 `{ items, total, page, pageSize }`，契约已固化。）
 
 【实录】广播页首版直接使用 `res.items`，页面白屏并报 `TypeError: res.items is not iterable`；
 根因正是服务端 `list` 键与前端契约不一致。

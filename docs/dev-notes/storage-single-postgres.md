@@ -63,7 +63,5 @@ Mongo 当初的定位是「chunks 富文本 + chat_histories + 灵活 schema」�
 
 ## 已知局限与后续待办
 
-- `pnpm install`（更新 lockfile 移除 mongoose）被沙箱 safe-delete 拦截（`_tmp_` 临时目录
-  超 50 项阈值，按回合累计），待下个回合重跑；node_modules 现状不影响运行与测试，
-  仅 lockfile 有冗余条目
+- ~~lockfile 冗余 mongoose 条目~~（2026-11 复核：已清理，`pnpm-lock.yaml` 中 mongoose 已清零）
 - 若未来做真实数据迁移（非清空重建），需补 Mongo → PG 搬数脚本

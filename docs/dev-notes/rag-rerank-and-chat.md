@@ -74,7 +74,8 @@
 RERANK_API_KEY → LLM_API_KEY → EMBEDDING_API_KEY → OPENAI_API_KEY
 ```
 
-回退链遵循全项目统一的 Key 继承约定，chat、embedding 与 rerank 共享凭证额度，避免多处配置。
+> v22 起 Key 管理已收口到统一模型层（`LlmFactory`，见 [llm-usage-quota.md](./llm-usage-quota.md)），
+> 本节回退链描述的是收口前的历史形态，实际调用统一经 `ModelModule`。
 ⚠️ 唯一例外：**VLM 的 Key 严格物理隔离**（见 image-document-parser 笔记），
 rerank / chat 不允许回退到 VLM_API_KEY。
 

@@ -178,10 +178,10 @@ worker 被 KG 等 spec（真实调 LLM）挤占而超时；单跑即过，串行
 
 ## 八、 已知局限与后续待办
 
-1. **登录限流未做**（`authentication.md` 遗留）：重置密码的 60s 冷却只防「重发轰炸」，
-   不防验证码暴力猜解（10 万组合 ÷ 10 分钟窗口，限流前可枚举）。待办：`send-code` /
-   `reset` 接口加 IP+账号维度限流，或验证码错 5 次作废。
-2. **无重发激活邮件入口**：激活邮件丢了只能等 24h 或找管理员删号重建。
-3. **管理员不能给用户改 email 后重置验证状态**：改 email 不会置 `email_verified=0`。
-4. **审计日志未做**：管理员重置密码、分配角色等敏感操作无留痕（`authentication.md` 遗留）。
-5. **验证码短信通道未留**：当前仅邮件，接口语义（code + email）可平滑扩展。
+> 2026-11-30 整理复核：原列「登录限流 / 重发激活邮件入口 / 审计日志」三项均已完成——
+> 限流与验证码锁定见 [authentication.md](./authentication.md) §五，
+> 重发激活见 [account-activation-governance.md](./account-activation-governance.md)，
+> 审计见 [dashboard-metrics.md](./dashboard-metrics.md)。原「双键写入非原子」见 §3.2，仍为已知边界。
+
+1. **管理员不能给用户改 email 后重置验证状态**：改 email 不会置 `email_verified=0`（TODO §8.3）。
+2. **验证码短信通道未留**：当前仅邮件，接口语义（code + email）可平滑扩展。

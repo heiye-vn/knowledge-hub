@@ -111,7 +111,8 @@ curl -s localhost:3000/documents/{id}/reviews/current | jq .id
 # 4. 审核通过 → status=1 + indexed=true
 curl -X POST localhost:3000/documents/reviews/tasks/{taskId}/approve \
   -H 'Content-Type: application/json' \
-  -d '{"reviewComment":"符合规范","reviewerId":"20001","reviewerName":"张三"}'
+  -H "Authorization: Bearer $TOKEN" \
+  -d '{"reviewComment":"符合规范"}'
 # 5. 归档 → status=2 + vectorsCleaned=true
 curl -X PUT localhost:3000/documents/{id}/archive
 ```
@@ -123,10 +124,9 @@ curl -X PUT localhost:3000/documents/{id}/archive
 
 ## 五、 已知局限与后续待办
 
-- **审核人身份靠调用方传入**：项目尚未接入鉴权，服务层无从得知操作人，
-  `reviewerId` / `reviewerName` 暂由请求体传入 —— **任何人都能 approve，无权限校验**。
-  接入登录后应改为从登录态取值，DTO 这两个字段随之废弃。
-- **索引失败无自动补偿**：靠 `POST /rag/reindex` 人工 / 定时兜底，没有失败任务表。
+- ~~审核人身份靠调用方传入~~：已由鉴权收口（`@CurrentUser()` 从登录态组装，DTO 已删 `reviewerId`/`reviewerName`，
+  审核工作台 4 端点已挂 `@Roles(REVIEWER|ADMIN)`；见 [authentication.md](./authentication.md) §一.4）。
+- ~~索引失败无自动补偿~~：已由 outbox 补偿闭环（见 [index-outbox.md](./index-outbox.md)）。
 - **审核任务无超时**：作者提交后可通过 `POST /documents/:id/reviews/withdraw` 主动撤回，但暂无自动超时策略。
 - **归档不可恢复**：定为终态是产品决策（避免已下线文档被重新向量化），
   若日后要支持「重新上架」，需明确是否重新走审核。
