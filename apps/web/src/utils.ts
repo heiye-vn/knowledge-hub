@@ -86,6 +86,17 @@ export function displayName(user: AuthUser | null) {
   return user.realName?.trim() || user.username
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  ROLE_ADMIN: '系统管理员',
+  ROLE_REVIEWER: '文档审核员',
+  ROLE_USER: '普通成员',
+}
+
+/** 角色编码 → 面向业务人员的中文名称 */
+export function roleLabel(code: string): string {
+  return ROLE_LABELS[code] ?? code
+}
+
 /** ES 高亮只保留 em 标签，转义其他 HTML 避免 XSS */
 export function safeHighlight(html?: string) {
   if (!html) return ''

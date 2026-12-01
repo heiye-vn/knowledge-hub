@@ -21,12 +21,14 @@ import {
   PlusOutlined,
   SearchOutlined,
   SendOutlined,
+  SlidersOutlined,
   StopOutlined,
 } from '@ant-design/icons'
 import {
   Button,
   Input,
   InputNumber,
+  Popover,
   Select,
   Tooltip,
   message,
@@ -51,6 +53,24 @@ import type { ChatMessage, ChatSession, SearchMode } from '../types'
 import { formatTime } from '../utils'
 
 const CHAT_ID = 'kh-chat'
+
+const SEARCH_MODE_META: Record<
+  SearchMode,
+  { label: string; description: string }
+> = {
+  hybrid: {
+    label: '智能综合',
+    description: '兼顾语义理解与关键词匹配，适合绝大多数日常提问。',
+  },
+  vector: {
+    label: '语义理解',
+    description: '按问题含义查找相似内容，适合口语化或换说法提问。',
+  },
+  keyword: {
+    label: '精确关键词',
+    description: '按字面词句精确查找，适合查制度编号或专有名词。',
+  },
+}
 
 const QUICK_PROMPTS = [
   {
@@ -336,7 +356,7 @@ export default function ChatPage() {
           parts: [
             {
               type: 'text',
-              text: `仅检索模式（${mode}，Top ${topK}）结果：\n\n${content}`,
+              text: `知识库原文检索结果（${SEARCH_MODE_META[mode].label} · 最多 ${topK} 条，本次查找不保存至历史对话）：\n\n${content}`,
             },
           ],
         },
@@ -430,6 +450,72 @@ export default function ChatPage() {
     }
   }
 
+  const isCustomRetrieval = mode !== 'hybrid' || topK !== 5
+
+  const settingsContent = (
+    <div className="kh-chat-settings-panel">
+      <div className="kh-chat-settings-head">
+        <span>检索设置</span>
+        {isCustomRetrieval ? (
+          <Button
+            type="link"
+            size="small"
+            style={{ padding: 0, height: 'auto' }}
+            disabled={busy}
+            onClick={() => {
+              setMode('hybrid')
+              setTopK(5)
+            }}
+          >
+            恢复默认
+          </Button>
+        ) : null}
+      </div>
+
+      <div className="kh-chat-settings-field">
+        <span className="kh-chat-settings-label">检索方式</span>
+        <Select
+          size="small"
+          value={mode}
+          onChange={setMode}
+          disabled={busy}
+          aria-label="检索方式"
+          style={{ width: '100%' }}
+          options={[
+            { label: '智能综合（推荐）', value: 'hybrid' },
+            { label: '语义理解', value: 'vector' },
+            { label: '精确关键词', value: 'keyword' },
+          ]}
+        />
+        <p className="kh-chat-settings-hint">
+          {SEARCH_MODE_META[mode].description}
+        </p>
+      </div>
+
+      <div className="kh-chat-settings-field">
+        <div className="kh-chat-settings-label">
+          <span>参考资料条数</span>
+          <InputNumber
+            size="small"
+            min={1}
+            max={10}
+            controls
+            aria-label="参考资料条数"
+            value={topK}
+            disabled={busy}
+            onChange={(val) =>
+              setTopK(Math.min(10, Math.max(1, Number(val) || 5)))
+            }
+            style={{ width: 72 }}
+          />
+        </div>
+        <p className="kh-chat-settings-hint">
+          每次最多从知识库提取的原文片段数（1–10 条，默认 5 条）。
+        </p>
+      </div>
+    </div>
+  )
+
   const composer = (
     <div className="kh-chat-composer">
       <Input.TextArea
@@ -446,49 +532,36 @@ export default function ChatPage() {
       />
       <div className="kh-chat-composer-bar">
         <div className="kh-chat-composer-controls">
-          <Select
-            size="small"
-            value={mode}
-            onChange={setMode}
-            disabled={busy}
-            aria-label="检索模式"
-            style={{ width: 108 }}
-            options={[
-              { label: '混合检索', value: 'hybrid' },
-              { label: '向量检索', value: 'vector' },
-              { label: '全文关键字', value: 'keyword' },
-            ]}
-          />
-          <Tooltip title="TopK 召回条数 (1-10)">
-            <div className="kh-chat-topk">
-              <span>Top</span>
-              <InputNumber
-                size="small"
-                min={1}
-                max={10}
-                controls={false}
-                aria-label="TopK 召回条数"
-                value={topK}
-                disabled={busy}
-                onChange={(val) =>
-                  setTopK(Math.min(10, Math.max(1, Number(val) || 5)))
-                }
-                style={{ width: 42 }}
-              />
-            </div>
-          </Tooltip>
-          <span className="kh-chat-composer-note">「仅检索」不落库</span>
+          <Popover
+            content={settingsContent}
+            trigger="click"
+            placement="topLeft"
+          >
+            <Button
+              type="text"
+              size="small"
+              icon={<SlidersOutlined />}
+              className={`kh-chat-settings-btn${isCustomRetrieval ? ' is-custom' : ''}`}
+              disabled={busy}
+            >
+              {isCustomRetrieval
+                ? `检索设置 · ${SEARCH_MODE_META[mode].label} / ${topK} 条`
+                : '检索设置'}
+            </Button>
+          </Popover>
         </div>
         <div className="kh-chat-composer-actions">
-          <Button
-            size="middle"
-            icon={<SearchOutlined />}
-            loading={ragOnlyLoading}
-            disabled={busy || !input.trim()}
-            onClick={() => void sendRagOnly()}
-          >
-            仅检索
-          </Button>
+          <Tooltip title="直接查找知识库相关原文片段，不经 AI 总结、不消耗问答额度，也不会保存到历史对话">
+            <Button
+              size="middle"
+              icon={<SearchOutlined />}
+              loading={ragOnlyLoading}
+              disabled={busy || !input.trim()}
+              onClick={() => void sendRagOnly()}
+            >
+              查原文
+            </Button>
+          </Tooltip>
           {streaming ? (
             <Button
               size="middle"

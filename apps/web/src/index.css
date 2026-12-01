@@ -983,6 +983,56 @@ body,
   text-align: center;
 }
 
+.kh-chat-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--kh-text-2);
+}
+
+.kh-chat-settings-btn.is-custom {
+  color: var(--kh-primary);
+  background: rgba(35, 82, 160, 0.08);
+}
+
+.kh-chat-settings-panel {
+  width: 268px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kh-chat-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kh-text-1);
+}
+
+.kh-chat-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kh-chat-settings-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--kh-text-2);
+}
+
+.kh-chat-settings-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--kh-text-3);
+}
+
 /* ===== 登录页：左品牌区 + 右表单卡片（承接深墨蓝 × 骨白品牌） ===== */
 .kh-login {
   min-height: 100vh;
@@ -1009,11 +1059,13 @@ body,
   margin-bottom: 26px;
 }
 
-.kh-login-logo img {
+.kh-login-logo img,
+.kh-login-logo svg {
   width: 64px;
   height: 64px;
   border-radius: 16px;
   display: block;
+  filter: drop-shadow(0 6px 14px rgba(26, 62, 130, 0.2));
 }
 
 .kh-login-logo span {
@@ -4125,5 +4177,45 @@ tr.kh-locate-highlight th {
 .kh-chat-composer-bar {
   flex-wrap: wrap;
 }
+
+/* ===== 全站语义状态标签（Tag）：高对比浅底 + 1px 清晰边框，避免发灰发闷 ===== */
+.ant-tag.ant-tag-success:not(.ant-tag-solid):not(.ant-tag-has-color),
+.ant-tag.ant-tag-green:not(.ant-tag-solid):not(.ant-tag-has-color) {
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  color: #067647;
+  font-weight: 500;
+}
+
+.ant-tag.ant-tag-processing:not(.ant-tag-solid):not(.ant-tag-has-color),
+.ant-tag.ant-tag-blue:not(.ant-tag-solid):not(.ant-tag-has-color) {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  font-weight: 500;
+}
+
+.ant-tag.ant-tag-warning:not(.ant-tag-solid):not(.ant-tag-has-color) {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #b45309;
+  font-weight: 500;
+}
+
+.ant-tag.ant-tag-error:not(.ant-tag-solid):not(.ant-tag-has-color),
+.ant-tag.ant-tag-red:not(.ant-tag-solid):not(.ant-tag-has-color) {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-weight: 500;
+}
+
+.ant-tag.ant-tag-default:not(.ant-tag-solid):not(.ant-tag-has-color) {
+  background: #f3f4f6;
+  border: 1px solid #e2e8f0;
+  color: #475569;
+  font-weight: 500;
+}
+
 
 

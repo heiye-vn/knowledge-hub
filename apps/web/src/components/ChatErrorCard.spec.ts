@@ -22,14 +22,14 @@ describe('ChatErrorCard 组件渲染', () => {
     expect(html).toContain('aria-live="assertive"')
     expect(html).toContain('AI 模型认证失败')
     expect(html).toContain('联系系统管理员')
-    expect(html).toContain('改用仅检索查看原文')
+    expect(html).toContain('改用查原文查看出处')
     expect(html).toContain('重新生成')
     expect(html).toContain('aria-label="关闭错误提示"')
     expect(html).toContain('查看技术详情（供管理员排查）')
     // details 默认折叠，不应带 open 属性
     expect(html).toContain('<details class="kh-chat-error-details">')
-    // 401 鉴权错误时「改用仅检索查看原文」应优先作为主按钮渲染在「重新生成」之前
-    expect(html.indexOf('改用仅检索查看原文')).toBeLessThan(
+    // 401 鉴权错误时「改用查原文查看出处」应优先作为主按钮渲染在「重新生成」之前
+    expect(html.indexOf('改用查原文查看出处')).toBeLessThan(
       html.indexOf('重新生成'),
     )
   })
@@ -47,7 +47,7 @@ describe('ChatErrorCard 组件渲染', () => {
 
     expect(html).toContain('kh-chat-error-card is-warning')
     expect(html).toContain('模型服务繁忙，请求已限流')
-    expect(html.indexOf('重新生成')).toBeLessThan(html.indexOf('改用仅检索'))
+    expect(html.indexOf('重新生成')).toBeLessThan(html.indexOf('改用查原文'))
   })
 
   it('技术详情渲染前已自动对密钥脱敏', () => {

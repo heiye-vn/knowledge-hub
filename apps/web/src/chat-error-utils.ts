@@ -19,7 +19,7 @@ export interface FriendlyChatError {
   suggestion: string
   /** 是否建议优先「重新生成」（如临时限流、超时、网络抖动） */
   canRetry: boolean
-  /** 是否建议降级使用「仅检索」直接查阅知识库原文 */
+  /** 是否建议降级使用「查原文」直接查阅知识库原文 */
   canFallbackRag: boolean
   severity: 'error' | 'warning'
   /** 脱敏后的原始技术报错，默认折叠供排障使用 */
@@ -68,7 +68,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       title: 'AI 模型尚未配置',
       description: '当前系统尚未配置可用的大模型密钥，暂时无法生成智能回答。',
       suggestion:
-        '请联系系统管理员配置模型服务；您也可以先使用「仅检索」查阅知识库原文。',
+        '请联系系统管理员配置模型服务；您也可以先使用「查原文」查阅知识库原文。',
       canRetry: false,
       canFallbackRag: true,
       severity: 'warning',
@@ -92,7 +92,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       description:
         '后台配置的大模型 API 密钥无效、已过期或无调用权限，当前无法调用模型生成回答。',
       suggestion:
-        '请联系系统管理员检查并更新模型密钥；在此之前，您可以先改用「仅检索」模式查阅知识库文档。',
+        '请联系系统管理员检查并更新模型密钥；在此之前，您可以先改用「查原文」功能查阅知识库文档。',
       canRetry: false,
       canFallbackRag: true,
       severity: 'error',
@@ -118,6 +118,21 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
     }
   }
 
+  // 4a. 平台日 Token 配额耗尽（服务端 429）
+  if (/今日.*额度已用完|daily.?quota|token.?quota/i.test(raw)) {
+    return {
+      category: 'quota',
+      title: '今日 AI 问答额度已用完',
+      description: '您今日的 AI 问答 Token 额度已达上限，次日将自动恢复。',
+      suggestion:
+        '请明日再试或联系系统管理员调整额度；您仍可使用「查原文」查阅知识库文档。',
+      canRetry: false,
+      canFallbackRag: true,
+      severity: 'warning',
+      technicalDetail: detail,
+    }
+  }
+
   // 4. 余额不足 / 欠费 / 配额耗尽
   if (
     /\b402\b/.test(raw) ||
@@ -130,7 +145,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       title: 'AI 模型服务额度不足',
       description: '当前大模型账号的可用余额或调用配额已耗尽，暂时无法响应问答。',
       suggestion:
-        '请联系系统管理员补充额度；您也可以先使用「仅检索」查阅知识库文档。',
+        '请联系系统管理员补充额度；您也可以先使用「查原文」查阅知识库文档。',
       canRetry: false,
       canFallbackRag: true,
       severity: 'warning',
@@ -147,7 +162,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       category: 'rate_limit',
       title: '模型服务繁忙，请求已限流',
       description: '当前问答并发量较高，触发了大模型接口的调用频率限制。',
-      suggestion: '请稍等几秒后点击「重新生成」重试，或先使用「仅检索」。',
+      suggestion: '请稍等几秒后点击「重新生成」重试，或先使用「查原文」。',
       canRetry: true,
       canFallbackRag: true,
       severity: 'warning',
@@ -183,7 +198,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       category: 'content_filter',
       title: '内容触发安全审核限制',
       description: '本次提问或模型输出触发了内容安全策略，未能继续展示。',
-      suggestion: '请尝试调整提问表述后重新发送，或使用「仅检索」查看原始文档。',
+      suggestion: '请尝试调整提问表述后重新发送，或使用「查原文」查看原始文档。',
       canRetry: false,
       canFallbackRag: true,
       severity: 'warning',
@@ -201,7 +216,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       category: 'model_missing',
       title: '配置的 AI 模型不可用',
       description: '后台指定的模型名称不存在，或当前账号未开通该模型的调用权限。',
-      suggestion: '请联系系统管理员核对模型配置，或先使用「仅检索」查阅知识库。',
+      suggestion: '请联系系统管理员核对模型配置，或先使用「查原文」查阅知识库。',
       canRetry: false,
       canFallbackRag: true,
       severity: 'error',
@@ -257,7 +272,7 @@ export function formatChatError(input?: Error | string | null): FriendlyChatErro
       category: 'server',
       title: 'AI 模型服务暂时不可用',
       description: '上游大模型接口返回了服务端异常，通常为临时性服务波动。',
-      suggestion: '请稍候片刻后点击「重新生成」，或先改用「仅检索」查阅资料。',
+      suggestion: '请稍候片刻后点击「重新生成」，或先改用「查原文」查阅资料。',
       canRetry: true,
       canFallbackRag: true,
       severity: 'error',

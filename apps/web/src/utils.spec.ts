@@ -8,6 +8,7 @@ import {
   getVisibilityMeta,
   isAdmin,
   isReviewer,
+  roleLabel,
 } from './utils'
 import { extFromName, fileTypeLabel } from './components/FileTypeIcon'
 import type { AuthUser } from './types'
@@ -118,5 +119,12 @@ describe('权限工具', () => {
     expect(fileTypeLabel('架构图.png')).toBe('IMG')
     expect(fileTypeLabel('任意标题', '.docx')).toBe('DOCX')
     expect(fileTypeLabel('未知附件', 'csv')).toBe('FILE')
+  })
+
+  it('roleLabel 将系统角色码映射为友好中文标签，未知编码回退原值', () => {
+    expect(roleLabel('ROLE_ADMIN')).toBe('系统管理员')
+    expect(roleLabel('ROLE_REVIEWER')).toBe('文档审核员')
+    expect(roleLabel('ROLE_USER')).toBe('普通成员')
+    expect(roleLabel('ROLE_FINANCE_EDITOR')).toBe('ROLE_FINANCE_EDITOR')
   })
 })

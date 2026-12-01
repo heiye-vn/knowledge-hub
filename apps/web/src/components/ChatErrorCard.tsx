@@ -109,7 +109,7 @@ export function ChatErrorCard({
               disabled={busy}
               onClick={onFallbackRag}
             >
-              改用仅检索查看原文
+              改用查原文查看出处
             </Button>
           ) : null}
           {showRetry ? (
@@ -130,7 +130,7 @@ export function ChatErrorCard({
               disabled={busy}
               onClick={onFallbackRag}
             >
-              改用仅检索
+              改用查原文
             </Button>
           ) : null}
         </div>

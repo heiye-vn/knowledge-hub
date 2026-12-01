@@ -24,7 +24,6 @@ import {
   Button,
   Card,
   Col,
-  Collapse,
   Empty,
   Popconfirm,
   Row,
@@ -38,7 +37,7 @@ import {
 } from 'antd'
 import type { TableColumnsType } from 'antd'
 import * as echarts from 'echarts'
-import { auditApi, documentApi, indexingApi, teamApi } from '../api'
+import { auditApi, documentApi, indexingApi } from '../api'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth'
 import type {
@@ -46,10 +45,9 @@ import type {
   CategoryStatItem,
   DocumentOverviewStats,
   IndexOutboxStats,
-  TeamItem,
   ViewTrendPoint,
 } from '../types'
-import { displayName, formatTime, isAdmin } from '../utils'
+import { displayName, formatTime, isAdmin, roleLabel } from '../utils'
 
 /** 分类环形图配色（承接深墨蓝 × 青铜金 × 克制语义色） */
 const CHART_COLORS = [
@@ -85,6 +83,11 @@ const ACTION_META: Record<
   archive: { label: '归档文档', color: 'default', icon: <InboxOutlined /> },
   approve: { label: '审核通过', color: 'green', icon: <CheckCircleOutlined /> },
   reject: { label: '审核驳回', color: 'red', icon: <CloseCircleOutlined /> },
+  admin_view_private: {
+    label: '特权查阅私有文档',
+    color: 'gold',
+    icon: <EyeOutlined />,
+  },
 }
 
 /** 文档分类占比环形图（ECharts，随容器尺寸自适应） */
@@ -296,7 +299,6 @@ export default function DashboardPage() {
   const [stats, setStats] = useState<DocumentOverviewStats | null>(null)
   const [categoryStats, setCategoryStats] = useState<CategoryStatItem[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
-  const [myTeams, setMyTeams] = useState<TeamItem[]>([])
   const [trendDays, setTrendDays] = useState<7 | 30>(7)
   const [trend, setTrend] = useState<ViewTrendPoint[]>([])
   const [trendLoading, setTrendLoading] = useState(true)
@@ -322,10 +324,6 @@ export default function DashboardPage() {
       setOutboxLoading(false)
     }
   }, [admin])
-
-  useEffect(() => {
-    teamApi.mine().then(setMyTeams).catch(() => setMyTeams([]))
-  }, [])
 
   useEffect(() => {
     if (admin) void loadOutboxStats()
@@ -532,7 +530,7 @@ export default function DashboardPage() {
                 <span className="kh-dash-dot">·</span>
                 {user.roles.map((role) => (
                   <Tag key={role} color="blue" style={{ marginInlineEnd: 0 }}>
-                    {role}
+                    {roleLabel(role)}
                   </Tag>
                 ))}
               </>
@@ -693,7 +691,7 @@ export default function DashboardPage() {
         </Card>
       ) : null}
 
-      <Card title="近期操作记录" className="kh-dash-card" style={{ marginBottom: 16 }}>
+      <Card title="近期操作记录" className="kh-dash-card">
         <Table<AuditLogItem>
           rowKey="id"
           size="small"
@@ -711,52 +709,6 @@ export default function DashboardPage() {
           }}
         />
       </Card>
-
-      <Collapse
-        className="kh-dash-auth"
-        items={[
-          {
-            key: 'auth',
-            label: '当前账号授权信息',
-            children: (
-              <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                <div>
-                  <span className="kh-dash-auth-label">生效角色：</span>
-                  {user?.roles.map((role) => (
-                    <Tag color="blue" key={role}>
-                      {role}
-                    </Tag>
-                  ))}
-                </div>
-                <div>
-                  <span className="kh-dash-auth-label">所在团队：</span>
-                  {myTeams.length ? (
-                    <span className="kh-dash-tags">
-                      {myTeams.map((team) => (
-                        <Tag color="purple" key={team.id}>
-                          {team.teamName}
-                        </Tag>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="kh-dash-auth-muted">暂未加入团队</span>
-                  )}
-                </div>
-                <div>
-                  <span className="kh-dash-auth-label">已获权限码：</span>
-                  <span className="kh-dash-tags">
-                    {user?.permissions.map((permission) => (
-                      <Tag color="geekblue" key={permission}>
-                        {permission}
-                      </Tag>
-                    ))}
-                  </span>
-                </div>
-              </Space>
-            ),
-          },
-        ]}
-      />
     </div>
   )
 }

@@ -41,6 +41,14 @@ describe('聊天模型错误友好化', () => {
     expect(res.canFallbackRag).toBe(true)
   })
 
+  it('识别 429 日 Token 配额用完并与频控限流区分', () => {
+    const res = formatChatError('429 今日 AI 问答额度已用完，请明日再试或联系管理员')
+    expect(res.category).toBe('quota')
+    expect(res.title).toBe('今日 AI 问答额度已用完')
+    expect(res.canRetry).toBe(false)
+    expect(res.canFallbackRag).toBe(true)
+  })
+
   it('识别上下文长度超限并建议新开对话', () => {
     const res = formatChatError('400 maximum context length exceeded')
     expect(res.category).toBe('context_limit')

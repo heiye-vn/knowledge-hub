@@ -15,6 +15,7 @@ import { ApiError } from '../api/client'
 import type { TeamItem, UserStats } from '../types'
 import { updateUser, useAuth } from '../auth'
 import { ProfileSubNav } from '../components/ProfileSubNav'
+import { roleLabel } from '../utils'
 
 export default function ProfilePage() {
   const user = useAuth()
@@ -71,6 +72,19 @@ export default function ProfilePage() {
         >
           <Form.Item label="用户名">
             <Input disabled value={user?.username} />
+          </Form.Item>
+          <Form.Item label="当前角色">
+            {user?.roles.length ? (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {user.roles.map((role) => (
+                  <Tag key={role} color="blue">
+                    {roleLabel(role)}
+                  </Tag>
+                ))}
+              </div>
+            ) : (
+              <span style={{ color: '#8c8c8c' }}>未分配角色</span>
+            )}
           </Form.Item>
           <Form.Item label="所在团队">
             {myTeams.length ? (
