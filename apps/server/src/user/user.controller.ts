@@ -20,6 +20,8 @@ import { ChangePasswordDto, ResetPasswordDto } from './dto/password.dto.js';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
+import { ReviewScopeService } from '../review-scope/review-scope.service.js';
+import { UpdateReviewScopesDto } from '../review-scope/dto/review-scope.dto.js';
 
 /**
  * 用户管理接口。
@@ -32,7 +34,7 @@ import type { AuthUser } from '../auth/auth-user.interface.js';
  * 非管理员，导致权限码比对分支永远无法执行；此处只保留权限码，
  * 使「给某人直接授予 system:user 权限码」的细粒度授权路径真正可用。
  *
- * 【易错】路由声明顺序：具名路由（page、:id/permissions）必须放在 :id 之前，
+ * 【易错】路由声明顺序：具名路由（page、:id/permissions、:id/review-scopes）必须放在 :id 之前，
  * 否则会被 :id 吞掉。
  */
 @Controller('users')
@@ -40,6 +42,7 @@ export class UserController {
   constructor(
     private readonly userService: UserService,
     private readonly permissionService: PermissionService,
+    private readonly reviewScopeService: ReviewScopeService,
   ) {}
 
   @Put('me')
@@ -96,6 +99,32 @@ export class UserController {
       dto,
     );
     return { userId: id, permissionIds };
+  }
+
+  /** 查询审核员的负责范围（团队 / 分类） */
+  @Get(':id/review-scopes')
+  @RequirePermission('system:user')
+  async getUserReviewScopes(@Param('id') id: string) {
+    await this.userService.findByIdOrThrow(id);
+    const items = await this.reviewScopeService.getUserScopes(id);
+    return { userId: id, items };
+  }
+
+  /** 整体替换审核员的负责范围（团队 / 分类，传空数组即清空） */
+  @Put(':id/review-scopes')
+  @RequirePermission('system:user')
+  async updateUserReviewScopes(
+    @Param('id') id: string,
+    @Body() dto: UpdateReviewScopesDto,
+    @CurrentUser() actor: AuthUser,
+  ) {
+    await this.userService.findByIdOrThrow(id);
+    const items = await this.reviewScopeService.replaceUserScopes(
+      id,
+      dto.items,
+      actor.userId,
+    );
+    return { userId: id, items };
   }
 
   @Get(':id')

@@ -15,6 +15,7 @@ import { RolePermissionEntity } from './entities/role-permission.entity.js';
 import { UserPermissionEntity } from './entities/user-permission.entity.js';
 import { DocumentEntity } from '../document/entities/document.entity.js';
 import { TeamModule } from '../team/team.module.js';
+import { ReviewScopeModule } from '../review-scope/review-scope.module.js';
 
 /**
  * 用户模块：六表仓储 + 用户/角色/权限服务 + 管理接口。
@@ -25,6 +26,7 @@ import { TeamModule } from '../team/team.module.js';
 @Module({
   imports: [
     TeamModule,
+    ReviewScopeModule,
     TypeOrmModule.forFeature([
       UserEntity,
       RoleEntity,

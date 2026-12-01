@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   UnauthorizedException,
   ConflictException,
   NotFoundException,
@@ -17,6 +18,7 @@ import { RoleEntity } from './entities/role.entity.js';
 import { UserRoleEntity } from './entities/user-role.entity.js';
 import { PermissionService } from './permission.service.js';
 import { TeamService } from '../team/team.service.js';
+import { ReviewScopeService } from '../review-scope/review-scope.service.js';
 import { QueryUserDto } from './dto/query-user.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -46,6 +48,8 @@ export class UserService {
     private readonly documentRepo: Repository<DocumentEntity>,
     private readonly permissionService: PermissionService,
     private readonly teamService: TeamService,
+    @Optional()
+    private readonly reviewScopeService?: ReviewScopeService,
   ) {}
 
   /** 按用户名查未删除用户（软删数据不算，避免注册查重误判） */
@@ -94,8 +98,10 @@ export class UserService {
     roles: string[],
     permissions: string[],
     teamIds: string[] = [],
+    reviewTeamIds?: string[],
+    reviewCategoryIds?: string[],
   ): AuthUser {
-    return {
+    const authUser: AuthUser = {
       userId: user.id,
       username: user.username,
       realName: user.realName,
@@ -105,6 +111,13 @@ export class UserService {
       permissions,
       teamIds,
     };
+    if (reviewTeamIds !== undefined) {
+      authUser.reviewTeamIds = reviewTeamIds;
+    }
+    if (reviewCategoryIds !== undefined) {
+      authUser.reviewCategoryIds = reviewCategoryIds;
+    }
+    return authUser;
   }
 
   /** Entity → 管理接口出参视图对象（脱敏：不含密码哈希） */
@@ -143,10 +156,24 @@ export class UserService {
       this.getRoleCodes(userId),
       this.teamService.listAccessibleTeamIds(userId),
     ]);
-    // 复用上面已查到的 roles，避免权限服务再执行一次同样的角色联查
-    const permissions =
-      await this.permissionService.getUserPermissionCodes(userId, roles);
-    return this.toAuthUser(user, roles, permissions, teamIds);
+    const isScopedReviewer =
+      roles.includes(RoleCode.REVIEWER) && !roles.includes(RoleCode.ADMIN);
+
+    const [permissions, expandedReviewScope] = await Promise.all([
+      this.permissionService.getUserPermissionCodes(userId, roles),
+      isScopedReviewer && this.reviewScopeService
+        ? this.reviewScopeService.expandUserScope(userId)
+        : Promise.resolve(null),
+    ]);
+
+    return this.toAuthUser(
+      user,
+      roles,
+      permissions,
+      teamIds,
+      expandedReviewScope?.teamIds,
+      expandedReviewScope?.categoryIds,
+    );
   }
 
   /**

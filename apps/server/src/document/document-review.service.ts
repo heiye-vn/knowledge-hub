@@ -6,8 +6,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager, IsNull } from 'typeorm';
+import type { SelectQueryBuilder } from 'typeorm';
 import { nextSnowflakeId } from '../common/snowflake-id.js';
 import type { DocumentStatus } from './document-status.js';
+import { DocumentEntity } from './entities/document.entity.js';
 import {
   DocumentReviewEntity,
   ReviewResult,
@@ -19,6 +21,20 @@ function assertNumericDocumentId(documentId: string): void {
   if (!/^\d+$/.test(documentId)) {
     throw new BadRequestException(`Invalid document id: ${documentId}`);
   }
+}
+
+/**
+ * 审核任务可见范围过滤条件（由 DocumentService 按当前用户展开后传入）
+ */
+export interface ReviewTaskScopeFilter {
+  /** 管理员放行全量（不限团队/分类） */
+  unrestricted?: boolean;
+  /** 允许审核的团队 ID 集合 */
+  teamIds?: string[];
+  /** 允许审核的分类 ID 集合 */
+  categoryIds?: string[];
+  /** 排除自己提交的文档（审核员待办队列隐藏自建文档） */
+  excludeAuthorId?: string;
 }
 
 /**
@@ -141,10 +157,17 @@ export class DocumentReviewService {
     return manager.save(review);
   }
 
-  /** 待办 / 已通过 / 已驳回列表 */
-  async listTasks(query: QueryReviewTasksDto) {
+  /** 待办 / 已通过 / 已驳回列表（支持按审核员团队/分类范围过滤） */
+  async listTasks(
+    query: QueryReviewTasksDto,
+    scopeFilter?: ReviewTaskScopeFilter,
+  ) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
+
+    if (this.isEmptyScope(scopeFilter)) {
+      return { items: [], total: 0, page, pageSize };
+    }
 
     const qb = this.em.createQueryBuilder(DocumentReviewEntity, 'r');
     if (!query.status || query.status === 'pending') {
@@ -159,6 +182,8 @@ export class DocumentReviewService {
       });
     }
 
+    this.applyScopeJoin(qb, scopeFilter);
+
     qb.orderBy('r.created_at', 'DESC')
       .skip((page - 1) * pageSize)
       .take(pageSize);
@@ -167,11 +192,22 @@ export class DocumentReviewService {
     return { items, total, page, pageSize };
   }
 
-  /** 待审数量（工作台角标） */
-  async getPendingCount(): Promise<number> {
-    return this.em.count(DocumentReviewEntity, {
-      where: { reviewResult: IsNull() },
-    });
+  /** 待审数量（工作台角标，按审核员范围过滤） */
+  async getPendingCount(scopeFilter?: ReviewTaskScopeFilter): Promise<number> {
+    if (!scopeFilter || scopeFilter.unrestricted) {
+      return this.em.count(DocumentReviewEntity, {
+        where: { reviewResult: IsNull() },
+      });
+    }
+    if (this.isEmptyScope(scopeFilter)) {
+      return 0;
+    }
+
+    const qb = this.em
+      .createQueryBuilder(DocumentReviewEntity, 'r')
+      .where('r.review_result IS NULL');
+    this.applyScopeJoin(qb, scopeFilter);
+    return qb.getCount();
   }
 
   /** 该文档当前待审任务（无则 null） */
@@ -207,6 +243,50 @@ export class DocumentReviewService {
       throw new BadRequestException('该审核任务已处理');
     }
     return review;
+  }
+
+  private isEmptyScope(scopeFilter?: ReviewTaskScopeFilter): boolean {
+    if (!scopeFilter || scopeFilter.unrestricted) return false;
+    return (
+      !(scopeFilter.teamIds?.length) && !(scopeFilter.categoryIds?.length)
+    );
+  }
+
+  private applyScopeJoin(
+    qb: SelectQueryBuilder<DocumentReviewEntity>,
+    scopeFilter?: ReviewTaskScopeFilter,
+  ): void {
+    if (!scopeFilter || scopeFilter.unrestricted) return;
+
+    const teamIds = scopeFilter.teamIds ?? [];
+    const categoryIds = scopeFilter.categoryIds ?? [];
+    qb.innerJoin(DocumentEntity, 'd', 'd.id = r.document_id').andWhere(
+      'd.deleted = false',
+    );
+
+    if (teamIds.length && categoryIds.length) {
+      qb.andWhere(
+        '(d.team_id IN (:...scopeTeamIds) OR d.category_id IN (:...scopeCategoryIds))',
+        {
+          scopeTeamIds: teamIds,
+          scopeCategoryIds: categoryIds,
+        },
+      );
+    } else if (teamIds.length) {
+      qb.andWhere('d.team_id IN (:...scopeTeamIds)', {
+        scopeTeamIds: teamIds,
+      });
+    } else if (categoryIds.length) {
+      qb.andWhere('d.category_id IN (:...scopeCategoryIds)', {
+        scopeCategoryIds: categoryIds,
+      });
+    }
+
+    if (scopeFilter.excludeAuthorId) {
+      qb.andWhere('(d.author_id IS NULL OR d.author_id <> :excludeAuthorId)', {
+        excludeAuthorId: scopeFilter.excludeAuthorId,
+      });
+    }
   }
 }
 

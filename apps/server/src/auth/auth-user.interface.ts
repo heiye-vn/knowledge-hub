@@ -14,5 +14,9 @@ export interface AuthUser {
   permissions: string[];
   /** 所在团队 ID 列表（含普通成员与担任负责人的团队），用于文档可见性控制 */
   teamIds: string[];
+  /** 仅 ROLE_REVIEWER 预加载：负责审核的团队 ID（已展开子级） */
+  reviewTeamIds?: string[];
+  /** 仅 ROLE_REVIEWER 预加载：负责审核的分类 ID（已展开子级） */
+  reviewCategoryIds?: string[];
 }
 
