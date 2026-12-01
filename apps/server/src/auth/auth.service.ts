@@ -18,6 +18,10 @@ import type {
   SendResetCodeDto,
 } from './dto/password-reset.dto.js';
 import { RoleCode } from '../common/constants/roles.js';
+import {
+  getJwtAccessSecret,
+  getJwtRefreshSecret,
+} from '../common/config/security-secrets.js';
 import { UserService } from '../user/user.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { TokenRevocationService } from './token-revocation.service.js';
@@ -77,11 +81,11 @@ export class AuthService {
   ) {}
 
   private accessSecret(): string {
-    return this.config.get<string>('JWT_ACCESS_SECRET', 'dev-access-secret');
+    return getJwtAccessSecret(this.config);
   }
 
   private refreshSecret(): string {
-    return this.config.get<string>('JWT_REFRESH_SECRET', 'dev-refresh-secret');
+    return getJwtRefreshSecret(this.config);
   }
 
   private accessExpires(): string {

@@ -17,13 +17,16 @@ import { AuthModule } from './auth/auth.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { HealthModule } from './health/health.module.js';
 import { buildTypeOrmOptions } from './database/typeorm.options.js';
+import { validateSecurityConfig } from './common/config/security-secrets.js';
+import { ModelModule } from './model/model.module.js';
 import { IndexMaintenanceModule } from './indexing/index-maintenance.module.js';
 import { NotificationModule } from './notification/notification.module.js';
 import { AuditModule } from './audit/audit.module.js';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateSecurityConfig }),
+    ModelModule,
     // 单 PostgreSQL 存储（2026-09-20 起）：正文并入 kh_document_content，
     // MongoDB/Mongoose 已整体移除。连接参数与迁移 CLI 共用 typeorm.options.ts。
     TypeOrmModule.forRootAsync({
