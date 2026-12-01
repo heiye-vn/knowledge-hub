@@ -109,19 +109,41 @@ export class DocumentSocialService {
         )
         .where('doc.deleted = false');
 
-      const scope = accessFromUser(user);
+      const scope = accessFromUser(user, 'manage');
       if (!scope.unrestricted) {
         const params: Record<string, unknown> = {
           me: scope.userId,
           published: DocumentStatus.Published,
         };
-        let visibility = `(doc.author_id = :me OR (doc.status = :published AND doc.is_public = true`;
-        if (scope.teamIds.length) {
-          visibility += ' OR doc.team_id IN (:...teamIds)';
-          params.teamIds = scope.teamIds;
+        const branches = [
+          'doc.author_id = :me',
+          scope.teamIds.length
+            ? '(doc.status = :published AND (doc.is_public = true OR doc.team_id IN (:...teamIds)))'
+            : '(doc.status = :published AND doc.is_public = true)',
+        ];
+        if (scope.teamIds.length) params.teamIds = scope.teamIds;
+
+        const rTeams = scope.reviewTeamIds ?? [];
+        const rCats = scope.reviewCategoryIds ?? [];
+        if (rTeams.length || rCats.length) {
+          params.reviewStatuses = [
+            DocumentStatus.PendingReview,
+            DocumentStatus.Published,
+          ];
+          const conds: string[] = [];
+          if (rTeams.length) {
+            conds.push('doc.team_id IN (:...reviewTeamIds)');
+            params.reviewTeamIds = rTeams;
+          }
+          if (rCats.length) {
+            conds.push('doc.category_id IN (:...reviewCategoryIds)');
+            params.reviewCategoryIds = rCats;
+          }
+          branches.push(
+            `(doc.status IN (:...reviewStatuses) AND (${conds.join(' OR ')}))`,
+          );
         }
-        visibility += '))';
-        qb.andWhere(visibility, params);
+        qb.andWhere(`(${branches.join(' OR ')})`, params);
       }
       return qb;
     };
@@ -293,7 +315,7 @@ export class DocumentSocialService {
       ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     if (!doc) throw new NotFoundException('文档不存在');
-    if (!canReadDocument(doc, accessFromUser(user))) {
+    if (!canReadDocument(doc, accessFromUser(user, 'manage'))) {
       throw new ForbiddenException('无权查看该文档');
     }
     return doc;

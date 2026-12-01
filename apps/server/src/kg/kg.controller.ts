@@ -100,28 +100,28 @@ export class KgController {
       from: dto.from,
       to: dto.to,
       docLimit: dto.docLimit,
-    }, accessFromUser(user));
+    }, accessFromUser(user, 'retrieve'));
   }
 
   /** 图规模统计：文档 / 块 / 实体 / 关系 数量 */
   @Get('stats')
   @RequirePermission('search')
   async stats(@CurrentUser() user: AuthUser) {
-    return this.graphBuildService.getStats(accessFromUser(user));
+    return this.graphBuildService.getStats(accessFromUser(user, 'retrieve'));
   }
 
   /** 实体检索：按关键词过滤，按被提及次数倒序 */
   @Get('entities')
   @RequirePermission('search')
   async entities(@Query() dto: GraphEntitiesDto, @CurrentUser() user: AuthUser) {
-    return this.graphBuildService.listEntities(dto.keyword ?? '', dto.limit ?? 20, accessFromUser(user));
+    return this.graphBuildService.listEntities(dto.keyword ?? '', dto.limit ?? 20, accessFromUser(user, 'retrieve'));
   }
 
   /** 邻居查询：某实体的全部关联实体与关系语义 */
   @Get('neighbors')
   @RequirePermission('search')
   async neighbors(@Query() dto: GraphNeighborsDto, @CurrentUser() user: AuthUser) {
-    return this.graphBuildService.getNeighbors(dto.name, dto.limit ?? 20, accessFromUser(user));
+    return this.graphBuildService.getNeighbors(dto.name, dto.limit ?? 20, accessFromUser(user, 'retrieve'));
   }
 
   /**
@@ -132,20 +132,20 @@ export class KgController {
   @Get('search')
   @RequirePermission('search')
   async search(@Query() dto: GraphSearchDto, @CurrentUser() user: AuthUser) {
-    return this.graphBuildService.searchGraph(dto.keyword, dto.limit ?? 50, accessFromUser(user));
+    return this.graphBuildService.searchGraph(dto.keyword, dto.limit ?? 50, accessFromUser(user, 'retrieve'));
   }
 
   /** 图谱可视化：实体节点全量列表（type 可选过滤，按提及次数倒序） */
   @Get('nodes')
   @RequirePermission('search')
   async nodes(@Query() dto: GraphQueryDto, @CurrentUser() user: AuthUser) {
-    return this.graphBuildService.listNodes(dto.type, dto.limit ?? 200, accessFromUser(user));
+    return this.graphBuildService.listNodes(dto.type, dto.limit ?? 200, accessFromUser(user, 'retrieve'));
   }
 
   /** 图谱可视化：实体间 RELATED_TO 边全量列表（按权重倒序） */
   @Get('edges')
   @RequirePermission('search')
   async edges(@Query() dto: GraphQueryDto, @CurrentUser() user: AuthUser) {
-    return this.graphBuildService.listEdges(dto.limit ?? 500, accessFromUser(user));
+    return this.graphBuildService.listEdges(dto.limit ?? 500, accessFromUser(user, 'retrieve'));
   }
 }

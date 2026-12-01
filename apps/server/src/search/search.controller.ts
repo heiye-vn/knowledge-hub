@@ -28,7 +28,7 @@ export class SearchController {
   search(@Body() dto: DocumentSearchDto, @CurrentUser() user: AuthUser) {
     return this.searchIndexService.search(
       this.toParams(dto),
-      accessFromUser(user),
+      accessFromUser(user, 'retrieve'),
     );
   }
 
@@ -38,7 +38,7 @@ export class SearchController {
   searchByQuery(@Query() dto: DocumentSearchDto, @CurrentUser() user: AuthUser) {
     return this.searchIndexService.search(
       this.toParams(dto),
-      accessFromUser(user),
+      accessFromUser(user, 'retrieve'),
     );
   }
 

@@ -3,6 +3,7 @@ import {
   accessFromUser,
   canReadDocument,
   canWriteDocument,
+  isAdminPrivilegeRead,
   esVisibilityFilter,
   wrapEsQuery,
   neo4jAccessParams,
@@ -28,7 +29,7 @@ describe('document-access', () => {
     username: 'admin',
     roles: [RoleCode.ADMIN],
     permissions: ['*'],
-    teamIds: [],
+    teamIds: ['team-admin'],
   };
 
   const reviewerUser: AuthUser = {
@@ -37,42 +38,115 @@ describe('document-access', () => {
     roles: [RoleCode.REVIEWER],
     permissions: [],
     teamIds: [],
+    reviewTeamIds: ['team-hr'],
+    reviewCategoryIds: ['cat-policy'],
   };
 
-  describe('accessFromUser', () => {
-    it('普通用户提取 userId、teamIds，且 unrestricted 为 false', () => {
-      const scope = accessFromUser(normalUser);
-      expect(scope).toEqual({
+  describe('accessFromUser（retrieve vs manage 语义分离）', () => {
+    it('retrieve（默认）彻底取消管理员与审核员豁免', () => {
+      expect(accessFromUser(normalUser)).toEqual({
         unrestricted: false,
         userId: '100',
         teamIds: ['team-1', 'team-2'],
       });
+      expect(accessFromUser(adminUser, 'retrieve')).toEqual({
+        unrestricted: false,
+        userId: '1',
+        teamIds: ['team-admin'],
+      });
+      expect(accessFromUser(reviewerUser, 'retrieve')).toEqual({
+        unrestricted: false,
+        userId: '2',
+        teamIds: [],
+      });
     });
 
-    it('管理员或审核员 unrestricted 为 true', () => {
-      expect(accessFromUser(adminUser).unrestricted).toBe(true);
-      expect(accessFromUser(reviewerUser).unrestricted).toBe(true);
+    it('manage：仅管理员 unrestricted 为 true；审核员携带负责团队/分类但不 unrestricted', () => {
+      expect(accessFromUser(adminUser, 'manage').unrestricted).toBe(true);
+      expect(accessFromUser(reviewerUser, 'manage')).toEqual({
+        unrestricted: false,
+        userId: '2',
+        teamIds: [],
+        reviewTeamIds: ['team-hr'],
+        reviewCategoryIds: ['cat-policy'],
+      });
     });
   });
 
   describe('canReadDocument', () => {
-    it('管理员/审核员无限制放行', () => {
-      const scope = accessFromUser(adminUser);
+    it('manage 模式下管理员无限制放行，retrieve 模式下不能读取他人私有/未发布文档', () => {
+      const privateOtherDoc = {
+        authorId: '999',
+        teamId: 'team-secret',
+        isPublic: false,
+        status: DocumentStatus.Draft,
+      };
+      expect(
+        canReadDocument(privateOtherDoc, accessFromUser(adminUser, 'manage')),
+      ).toBe(true);
+      expect(
+        canReadDocument(privateOtherDoc, accessFromUser(adminUser, 'retrieve')),
+      ).toBe(false);
+    });
+
+    it('审核员在 manage 模式下仅可读取负责范围内的待审核/已发布文档，不能读他人草稿', () => {
+      const manageScope = accessFromUser(reviewerUser, 'manage');
+      // 命中负责团队 + 待审核 -> 可读
       expect(
         canReadDocument(
           {
             authorId: '999',
-            teamId: null,
+            teamId: 'team-hr',
+            categoryId: null,
+            isPublic: false,
+            status: DocumentStatus.PendingReview,
+          },
+          manageScope,
+        ),
+      ).toBe(true);
+      // 命中负责分类 + 已发布私有 -> 可读
+      expect(
+        canReadDocument(
+          {
+            authorId: '999',
+            teamId: 'other-team',
+            categoryId: 'cat-policy',
+            isPublic: false,
+            status: DocumentStatus.Published,
+          },
+          manageScope,
+        ),
+      ).toBe(true);
+      // 他人草稿即使在负责团队内也不可读
+      expect(
+        canReadDocument(
+          {
+            authorId: '999',
+            teamId: 'team-hr',
+            categoryId: 'cat-policy',
             isPublic: false,
             status: DocumentStatus.Draft,
           },
-          scope,
+          manageScope,
         ),
-      ).toBe(true);
+      ).toBe(false);
+      // 范围外团队的已发布私有文档不可读
+      expect(
+        canReadDocument(
+          {
+            authorId: '999',
+            teamId: 'team-fin',
+            categoryId: 'cat-other',
+            isPublic: false,
+            status: DocumentStatus.Published,
+          },
+          manageScope,
+        ),
+      ).toBe(false);
     });
 
     it('作者本人可读任何状态的文档（包含草稿/待审/归档）', () => {
-      const scope = accessFromUser(normalUser);
+      const scope = accessFromUser(normalUser, 'manage');
       expect(
         canReadDocument(
           {
@@ -97,23 +171,8 @@ describe('document-access', () => {
       ).toBe(true);
     });
 
-    it('非作者且非已发布文档不可读', () => {
-      const scope = accessFromUser(normalUser);
-      expect(
-        canReadDocument(
-          {
-            authorId: '999',
-            teamId: 'team-1',
-            isPublic: true,
-            status: DocumentStatus.Draft,
-          },
-          scope,
-        ),
-      ).toBe(false);
-    });
-
-    it('已发布公开文档对登录用户可读', () => {
-      const scope = accessFromUser(normalUser);
+    it('已发布公开文档与所在团队文档对普通用户可读，其它不可读', () => {
+      const scope = accessFromUser(normalUser, 'retrieve');
       expect(
         canReadDocument(
           {
@@ -125,10 +184,6 @@ describe('document-access', () => {
           scope,
         ),
       ).toBe(true);
-    });
-
-    it('已发布且属于所在团队的文档可读', () => {
-      const scope = accessFromUser(normalUser);
       expect(
         canReadDocument(
           {
@@ -140,10 +195,6 @@ describe('document-access', () => {
           scope,
         ),
       ).toBe(true);
-    });
-
-    it('已发布但属于其他团队且非公开的文档不可读', () => {
-      const scope = accessFromUser(normalUser);
       expect(
         canReadDocument(
           {
@@ -158,29 +209,112 @@ describe('document-access', () => {
     });
   });
 
+  describe('isAdminPrivilegeRead', () => {
+    it('管理员查阅他人未公开且非同团队文档（含待审/草稿）判定为特权查阅', () => {
+      expect(
+        isAdminPrivilegeRead(
+          {
+            authorId: '999',
+            teamId: 'team-999',
+            isPublic: false,
+            status: DocumentStatus.Published,
+          },
+          adminUser,
+        ),
+      ).toBe(true);
+      expect(
+        isAdminPrivilegeRead(
+          {
+            authorId: '999',
+            teamId: 'team-admin',
+            isPublic: true,
+            status: DocumentStatus.Draft,
+          },
+          adminUser,
+        ),
+      ).toBe(true);
+    });
+
+    it('管理员看自己的文档、已发布公开文档或所在团队文档不判定为特权查阅；非管理员返回 false', () => {
+      expect(
+        isAdminPrivilegeRead(
+          {
+            authorId: '1',
+            teamId: null,
+            isPublic: false,
+            status: DocumentStatus.Draft,
+          },
+          adminUser,
+        ),
+      ).toBe(false);
+      expect(
+        isAdminPrivilegeRead(
+          {
+            authorId: '999',
+            teamId: null,
+            isPublic: true,
+            status: DocumentStatus.Published,
+          },
+          adminUser,
+        ),
+      ).toBe(false);
+      expect(
+        isAdminPrivilegeRead(
+          {
+            authorId: '999',
+            teamId: 'team-admin',
+            isPublic: false,
+            status: DocumentStatus.Published,
+          },
+          adminUser,
+        ),
+      ).toBe(false);
+      expect(
+        isAdminPrivilegeRead(
+          {
+            authorId: '999',
+            teamId: 'team-hr',
+            isPublic: false,
+            status: DocumentStatus.PendingReview,
+          },
+          reviewerUser,
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe('canWriteDocument', () => {
     it('系统管理员拥有写权限', () => {
       expect(canWriteDocument({ authorId: '999' }, adminUser)).toBe(true);
     });
 
-    it('作者本人拥有写权限', () => {
+    it('作者本人拥有写权限，非作者普通用户无写权限', () => {
       expect(canWriteDocument({ authorId: '100' }, normalUser)).toBe(true);
-    });
-
-    it('非作者普通用户无写权限', () => {
       expect(canWriteDocument({ authorId: '999' }, normalUser)).toBe(false);
     });
   });
 
   describe('esVisibilityFilter', () => {
-    it('unrestricted 作用域返回 null', () => {
+    it('retrieve 下管理员也不返回 null（强制带上可见性过滤）', () => {
       expect(
-        esVisibilityFilter(accessFromUser(adminUser), ES_VISIBILITY_FIELDS),
+        esVisibilityFilter(accessFromUser(adminUser, 'retrieve'), ES_VISIBILITY_FIELDS),
+      ).toEqual({
+        bool: {
+          should: [
+            { term: { is_public: true } },
+            { term: { author_id: '1' } },
+            { terms: { team_id: ['team-admin'] } },
+          ],
+          minimum_should_match: 1,
+        },
+      });
+      expect(
+        esVisibilityFilter(accessFromUser(adminUser, 'manage'), ES_VISIBILITY_FIELDS),
       ).toBeNull();
     });
 
     it('有团队的用户生成包含 is_public、author_id 和 team_id 的 should 子句', () => {
-      const scope = accessFromUser(normalUser);
+      const scope = accessFromUser(normalUser, 'retrieve');
       const filter = esVisibilityFilter(scope, ES_VISIBILITY_FIELDS);
       expect(filter).toEqual({
         bool: {
@@ -196,7 +330,7 @@ describe('document-access', () => {
 
     it('无团队的用户生成不含 team_id 的 should 子句', () => {
       const userWithoutTeams: AuthUser = { ...normalUser, teamIds: [] };
-      const scope = accessFromUser(userWithoutTeams);
+      const scope = accessFromUser(userWithoutTeams, 'retrieve');
       const filter = esVisibilityFilter(scope, ES_VISIBILITY_FIELDS);
       expect(filter).toEqual({
         bool: {
@@ -230,7 +364,7 @@ describe('document-access', () => {
 
   describe('neo4jAccessParams & neo4jDocumentAccessWhere', () => {
     it('生成正确的 Cypher 参数', () => {
-      const scope = accessFromUser(normalUser);
+      const scope = accessFromUser(normalUser, 'retrieve');
       expect(neo4jAccessParams(scope)).toEqual({
         unrestricted: false,
         accessUserId: '100',

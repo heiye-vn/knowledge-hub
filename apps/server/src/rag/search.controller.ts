@@ -31,7 +31,7 @@ export class SearchController {
           authorId: dto.authorId ?? null,
         },
       },
-      accessFromUser(user),
+      accessFromUser(user, 'retrieve'),
     );
   }
 
@@ -50,7 +50,7 @@ export class SearchController {
           authorId: dto.authorId ?? null,
         },
       },
-      accessFromUser(user),
+      accessFromUser(user, 'retrieve'),
     );
   }
 }

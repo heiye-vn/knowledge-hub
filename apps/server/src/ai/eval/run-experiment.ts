@@ -86,7 +86,11 @@ function evalUser(item: GoldenItem): AuthUser {
     username: 'eval',
     roles: [RoleCode.ADMIN],
     permissions: [],
-    teamIds: [],
+    // 检索侧已取消管理员豁免，若基准集含受限团队文档需显式配置 EVAL_TEAM_IDS
+    teamIds: (process.env.EVAL_TEAM_IDS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
 }
 

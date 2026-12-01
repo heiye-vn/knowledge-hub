@@ -1,7 +1,8 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RoleCode } from '../common/constants/roles.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
+import { DocumentStatus } from './document-status.js';
 import { DocumentVersionService } from './document-version.service.js';
 
 type Inserted = Record<string, unknown>;
@@ -127,5 +128,54 @@ describe('DocumentVersionService', () => {
     await expect(service.get('1', 'nope', author)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('管理员查阅他人私有文档历史版本写 admin_view_private 审计，作者自查不写', async () => {
+    const versionRow = {
+      id: 'v2',
+      documentId: '1',
+      version: 2,
+      title: '薪酬方案',
+      content: '内部内容',
+      createdAt: new Date(),
+    };
+    const privateDoc = {
+      id: '1',
+      title: '薪酬方案',
+      authorId: '100',
+      teamId: null,
+      isPublic: false,
+      status: DocumentStatus.Draft,
+    };
+    const adminActor: AuthUser = {
+      userId: '1',
+      username: 'admin',
+      roles: [RoleCode.ADMIN],
+      permissions: ['*'],
+      teamIds: [],
+    };
+    const { manager } = makeManager({
+      doc: privateDoc,
+      versionRows: [versionRow],
+    });
+    const record = vi.fn();
+    const service = new DocumentVersionService(
+      manager as never,
+      { record } as never,
+    );
+
+    await service.get('1', 'v2', adminActor);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: adminActor,
+        action: 'admin_view_private',
+        targetId: '1',
+        detail: expect.stringContaining('v2'),
+      }),
+    );
+
+    record.mockClear();
+    await service.get('1', 'v2', author);
+    expect(record).not.toHaveBeenCalled();
   });
 });

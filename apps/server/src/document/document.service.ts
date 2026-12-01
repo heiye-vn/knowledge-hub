@@ -32,7 +32,7 @@ import {
   DocumentStatus,
 } from './document-status.js';
 import { DocumentContentEntity } from './entities/document-content.entity.js';
-import { DocumentReviewService } from './document-review.service.js';
+import { DocumentReviewService, type ReviewTaskScopeFilter } from './document-review.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 import { RagOrchestrator } from '../rag/rag.orchestrator.js';
@@ -46,6 +46,7 @@ import {
   accessFromUser,
   canReadDocument,
   canWriteDocument,
+  isAdminPrivilegeRead,
 } from './document-access.js';
 import { CategoryService } from './category.service.js';
 import { DocumentVersionService } from './document-version.service.js';
@@ -54,6 +55,11 @@ import {
   VectorIndexService,
   type StoredDocumentChunk,
 } from '../rag/vector-index.service.js';
+import {
+  ReviewScopeService,
+  type ReviewableDocRef,
+} from '../review-scope/review-scope.service.js';
+import { NotificationService } from '../notification/notification.service.js';
 
 /**
  * 文档主键为 bigint：非数字 id 直接抛 400。
@@ -161,6 +167,12 @@ export class DocumentService implements OnModuleInit {
     /** ES 文档切块只读查询（可选注入，兼容既有单测构造） */
     @Optional()
     private readonly vectorIndex?: VectorIndexService,
+    /** 审核范围服务（可选注入，兼容既有单测构造） */
+    @Optional()
+    private readonly reviewScope?: ReviewScopeService,
+    /** 站内通知服务（可选注入，提审时通知匹配审核员） */
+    @Optional()
+    private readonly notifications?: NotificationService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -413,24 +425,7 @@ export class DocumentService implements OnModuleInit {
       .where('doc.deleted = :deleted', { deleted: false });
 
     if (user) {
-      const scope = accessFromUser(user);
-      if (!scope.unrestricted) {
-        if (scope.teamIds.length) {
-          qb.andWhere(
-            `(doc.author_id = :me OR (doc.status = :published AND (doc.is_public = true OR doc.team_id IN (:...teamIds))))`,
-            {
-              me: scope.userId,
-              published: DocumentStatus.Published,
-              teamIds: scope.teamIds,
-            },
-          );
-        } else {
-          qb.andWhere(
-            `(doc.author_id = :me OR (doc.status = :published AND doc.is_public = true))`,
-            { me: scope.userId, published: DocumentStatus.Published },
-          );
-        }
-      }
+      this.applyVisibility(qb, user);
     }
 
     // 标题模糊匹配（不区分大小写）
@@ -493,23 +488,45 @@ export class DocumentService implements OnModuleInit {
     qb: SelectQueryBuilder<DocumentEntity>,
     user: AuthUser,
   ): void {
-    const scope = accessFromUser(user);
+    const scope = accessFromUser(user, 'manage');
     if (scope.unrestricted) return;
+
+    const params: Record<string, unknown> = {
+      me: scope.userId,
+      published: DocumentStatus.Published,
+    };
+    const branches = [
+      'doc.author_id = :me',
+      scope.teamIds.length
+        ? '(doc.status = :published AND (doc.is_public = true OR doc.team_id IN (:...teamIds)))'
+        : '(doc.status = :published AND doc.is_public = true)',
+    ];
     if (scope.teamIds.length) {
-      qb.andWhere(
-        `(doc.author_id = :me OR (doc.status = :published AND (doc.is_public = true OR doc.team_id IN (:...teamIds))))`,
-        {
-          me: scope.userId,
-          published: DocumentStatus.Published,
-          teamIds: scope.teamIds,
-        },
-      );
-    } else {
-      qb.andWhere(
-        `(doc.author_id = :me OR (doc.status = :published AND doc.is_public = true))`,
-        { me: scope.userId, published: DocumentStatus.Published },
+      params.teamIds = scope.teamIds;
+    }
+
+    const rTeams = scope.reviewTeamIds ?? [];
+    const rCats = scope.reviewCategoryIds ?? [];
+    if (rTeams.length || rCats.length) {
+      params.reviewStatuses = [
+        DocumentStatus.PendingReview,
+        DocumentStatus.Published,
+      ];
+      const conds: string[] = [];
+      if (rTeams.length) {
+        conds.push('doc.team_id IN (:...reviewTeamIds)');
+        params.reviewTeamIds = rTeams;
+      }
+      if (rCats.length) {
+        conds.push('doc.category_id IN (:...reviewCategoryIds)');
+        params.reviewCategoryIds = rCats;
+      }
+      branches.push(
+        `(doc.status IN (:...reviewStatuses) AND (${conds.join(' OR ')}))`,
       );
     }
+
+    qb.andWhere(`(${branches.join(' OR ')})`, params);
   }
 
   /**
@@ -635,7 +652,7 @@ export class DocumentService implements OnModuleInit {
     if (!doc) {
       throw new NotFoundException(`Document ${id} not found`);
     }
-    if (user && !canReadDocument(doc, accessFromUser(user))) {
+    if (user && !canReadDocument(doc, accessFromUser(user, 'manage'))) {
       throw new ForbiddenException('无权查看该文档');
     }
 
@@ -657,6 +674,16 @@ export class DocumentService implements OnModuleInit {
     }
 
     const { content, version } = await this.loadContentRow(id);
+    if (user && isAdminPrivilegeRead(doc, user)) {
+      this.audit.record({
+        actor: user,
+        action: 'admin_view_private',
+        targetType: 'document',
+        targetId: doc.id,
+        targetName: doc.title,
+        detail: '管理端查看私有文档详情',
+      });
+    }
     return {
       ...doc,
       categoryName,
@@ -673,6 +700,16 @@ export class DocumentService implements OnModuleInit {
     user?: AuthUser,
   ): Promise<DocumentChunksResult> {
     const doc = await this.findOne(id, false, user);
+    if (user && isAdminPrivilegeRead(doc, user)) {
+      this.audit.record({
+        actor: user,
+        action: 'admin_view_private',
+        targetType: 'document',
+        targetId: doc.id,
+        targetName: doc.title,
+        detail: '管理端查看私有文档切块',
+      });
+    }
     if (doc.status !== DocumentStatus.Published || !this.vectorIndex) {
       return {
         documentId: doc.id,
@@ -1062,12 +1099,110 @@ export class DocumentService implements OnModuleInit {
       });
     }
 
+    await this.notifyReviewersOnSubmit(saved, actor);
+
     return {
       id: saved.id,
       status: saved.status,
       reviewId: review.id,
       pendingApproval: true,
       indexesCleaned: cleanup,
+    };
+  }
+
+  /**
+   * 提审通知：优先通知范围匹配的审核员；若无任何匹配审核员，则兜底通知管理员。
+   * 属于辅助提醒链路，失败只告警，不回滚提审。
+   */
+  private async notifyReviewersOnSubmit(
+    doc: DocumentEntity,
+    actor?: AuthUser,
+  ): Promise<void> {
+    if (!this.notifications || !this.reviewScope) return;
+    try {
+      const matchedMap = await this.reviewScope.findMatchedReviewerIdsForDocs([
+        doc,
+      ]);
+      const matchedReviewers = matchedMap.get(doc.id) ?? [];
+      const recipients = matchedReviewers.length
+        ? matchedReviewers
+        : await this.reviewScope.findActiveAdminIds(doc.authorId);
+
+      if (!recipients.length) return;
+      const isFallback = matchedReviewers.length === 0;
+      const senderName = actor?.realName?.trim() || actor?.username || null;
+      const title = isFallback
+        ? `新待审文档（暂无匹配审核人）：《${doc.title}》`
+        : `待审核文档：《${doc.title}》`;
+      const content = isFallback
+        ? '该文档未命中任何审核员的团队/分类审核范围，请管理员协调审核或分配审核范围。'
+        : '您负责的团队/分类下有新文档提交审核，请及时前往审核工作台处理。';
+
+      await Promise.all(
+        recipients.map((userId) =>
+          this.notifications!.notify({
+            userId,
+            type: 'system',
+            title,
+            content,
+            documentId: doc.id,
+            senderId: actor?.userId ?? null,
+            senderName,
+          }),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `提审通知发送失败（不影响提审）：documentId=${doc.id}, ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /**
+   * 审核权限校验（硬禁止自审 + 管理员放行 + 审核员按团队/分类范围匹配）
+   */
+  private async assertCanReview(
+    doc: ReviewableDocRef,
+    actor: AuthUser | ReviewActor,
+  ): Promise<{ reviewerId: string; reviewerName: string }> {
+    const authActor: AuthUser =
+      'userId' in actor
+        ? actor
+        : {
+            userId: actor.reviewerId,
+            username: actor.reviewerName,
+            roles: [RoleCode.REVIEWER],
+            permissions: [],
+            teamIds: [],
+          };
+
+    const result = this.reviewScope
+      ? await this.reviewScope.canReviewDocument(doc, authActor)
+      : (() => {
+          if (doc.authorId != null && doc.authorId === authActor.userId) {
+            return { allowed: false, reason: 'self_review' as const };
+          }
+          const isAllowedRole =
+            authActor.roles?.includes(RoleCode.ADMIN) ||
+            authActor.roles?.includes(RoleCode.REVIEWER);
+          return isAllowedRole
+            ? { allowed: true }
+            : { allowed: false, reason: 'not_reviewer' as const };
+        })();
+
+    if (!result.allowed) {
+      if (result.reason === 'self_review') {
+        throw new ForbiddenException('不允许审核自己提交的文档');
+      }
+      if (result.reason === 'out_of_scope') {
+        throw new ForbiddenException('该文档不在您的审核负责范围内');
+      }
+      throw new ForbiddenException('当前账号没有文档审核权限');
+    }
+
+    return {
+      reviewerId: authActor.userId,
+      reviewerName: authActor.realName?.trim() || authActor.username,
     };
   }
 
@@ -1081,30 +1216,32 @@ export class DocumentService implements OnModuleInit {
   async approveReview(
     taskId: string,
     dto: ReviewDecisionDto = {},
-    actor: ReviewActor,
+    actor: AuthUser | ReviewActor,
   ) {
-    const { review, doc } = await this.em.transaction(async (tx) => {
+    const { review, doc, reviewer } = await this.em.transaction(async (tx) => {
+      const pending = await this.reviewService.loadPendingReview(taskId, tx);
+      const target = await tx.findOne(DocumentEntity, {
+        where: { id: pending.documentId, deleted: false },
+      });
+      if (!target) {
+        throw new NotFoundException(
+          `Document ${pending.documentId} not found`,
+        );
+      }
+
+      const resolvedActor = await this.assertCanReview(target, actor);
       const approved = await this.reviewService.approve(
         taskId,
-        actor.reviewerId,
-        actor.reviewerName,
+        resolvedActor.reviewerId,
+        resolvedActor.reviewerName,
         dto.reviewComment,
         tx,
       );
 
-      const target = await tx.findOne(DocumentEntity, {
-        where: { id: approved.documentId, deleted: false },
-      });
-      if (!target) {
-        throw new NotFoundException(
-          `Document ${approved.documentId} not found`,
-        );
-      }
-
       target.status = DocumentStatus.Published;
       target.publishTime = new Date();
       const saved = await tx.save(target);
-      return { review: approved, doc: saved };
+      return { review: approved, doc: saved, reviewer: resolvedActor };
     });
 
     const indexes = await this.buildIndexes(
@@ -1117,7 +1254,7 @@ export class DocumentService implements OnModuleInit {
     );
 
     this.audit.record({
-      actor: { userId: actor.reviewerId, username: actor.reviewerName },
+      actor: { userId: reviewer.reviewerId, username: reviewer.reviewerName },
       action: 'approve',
       targetType: 'document',
       targetId: doc.id,
@@ -1138,35 +1275,37 @@ export class DocumentService implements OnModuleInit {
   async rejectReview(
     taskId: string,
     dto: ReviewDecisionDto = {},
-    actor: ReviewActor,
+    actor: AuthUser | ReviewActor,
   ) {
-    const { review, doc } = await this.em.transaction(async (tx) => {
-      const rejected = await this.reviewService.reject(
-        taskId,
-        dto.reviewComment ?? '',
-        actor.reviewerId,
-        actor.reviewerName,
-        tx,
-      );
-
+    const { review, doc, reviewer } = await this.em.transaction(async (tx) => {
+      const pending = await this.reviewService.loadPendingReview(taskId, tx);
       const target = await tx.findOne(DocumentEntity, {
-        where: { id: rejected.documentId, deleted: false },
+        where: { id: pending.documentId, deleted: false },
       });
       if (!target) {
         throw new NotFoundException(
-          `Document ${rejected.documentId} not found`,
+          `Document ${pending.documentId} not found`,
         );
       }
 
+      const resolvedActor = await this.assertCanReview(target, actor);
+      const rejected = await this.reviewService.reject(
+        taskId,
+        dto.reviewComment ?? '',
+        resolvedActor.reviewerId,
+        resolvedActor.reviewerName,
+        tx,
+      );
+
       target.status = DocumentStatus.Draft;
       const saved = await tx.save(target);
-      return { review: rejected, doc: saved };
+      return { review: rejected, doc: saved, reviewer: resolvedActor };
     });
 
     this.logger.log(`审核驳回：reviewId=${taskId}, documentId=${doc.id}`);
 
     this.audit.record({
-      actor: { userId: actor.reviewerId, username: actor.reviewerName },
+      actor: { userId: reviewer.reviewerId, username: reviewer.reviewerName },
       action: 'reject',
       targetType: 'document',
       targetId: doc.id,
@@ -1227,9 +1366,41 @@ export class DocumentService implements OnModuleInit {
     };
   }
 
-  /** 审核任务列表：关联补齐文档标题、作者、分类、状态及是否已软删（防 N+1） */
-  async listReviewTasks(query: QueryReviewTasksDto) {
-    const page = await this.reviewService.listTasks(query);
+  /** 构建审核列表/角标的可见范围过滤条件（管理员放行；审核员按团队/分类展开，待办排除自建文档） */
+  private async resolveReviewScopeFilter(
+    user?: AuthUser,
+    excludeSelf = true,
+  ): Promise<ReviewTaskScopeFilter | undefined> {
+    if (!user) return undefined;
+    if (user.roles?.includes(RoleCode.ADMIN)) {
+      return { unrestricted: true };
+    }
+    if (!user.roles?.includes(RoleCode.REVIEWER) || !this.reviewScope) {
+      return { unrestricted: false, teamIds: [], categoryIds: [] };
+    }
+    const expanded = await this.reviewScope.expandUserScope(user.userId);
+    return {
+      unrestricted: false,
+      teamIds: expanded.teamIds,
+      categoryIds: expanded.categoryIds,
+      excludeAuthorId: excludeSelf ? user.userId : undefined,
+    };
+  }
+
+  /** 待审核数量（工作台角标，按当前用户审核范围过滤） */
+  async getPendingReviewCount(user?: AuthUser): Promise<number> {
+    const scopeFilter = await this.resolveReviewScopeFilter(user, true);
+    return this.reviewService.getPendingCount(scopeFilter);
+  }
+
+  /** 审核任务列表：关联补齐文档标题、作者、分类、团队、状态、自审与无审核人标记（防 N+1） */
+  async listReviewTasks(query: QueryReviewTasksDto, user?: AuthUser) {
+    const isPendingQuery = !query.status || query.status === 'pending';
+    const scopeFilter = await this.resolveReviewScopeFilter(
+      user,
+      isPendingQuery,
+    );
+    const page = await this.reviewService.listTasks(query, scopeFilter);
     if (!page.items.length) return page;
 
     const documentIds = [...new Set(page.items.map((item) => item.documentId))];
@@ -1238,26 +1409,45 @@ export class DocumentService implements OnModuleInit {
     });
     const docMap = new Map(docs.map((d) => [d.id, d]));
 
-    const [authorNames, categoryNames] = await Promise.all([
-      this.authorNamesByIds(docs.map((d) => d.authorId)),
-      this.categories.namesByIds(docs.map((d) => d.categoryId)),
-    ]);
+    const activeDocs = docs.filter((d) => !d.deleted);
+    const isAdmin = user?.roles?.includes(RoleCode.ADMIN) ?? false;
+
+    const [authorNames, categoryNames, teamNames, matchedReviewerMap] =
+      await Promise.all([
+        this.authorNamesByIds(docs.map((d) => d.authorId)),
+        this.categories.namesByIds(docs.map((d) => d.categoryId)),
+        this.teamNamesByIds(docs.map((d) => d.teamId)),
+        isAdmin && isPendingQuery && this.reviewScope && activeDocs.length
+          ? this.reviewScope.findMatchedReviewerIdsForDocs(activeDocs)
+          : Promise.resolve(new Map<string, string[]>()),
+      ]);
 
     return {
       ...page,
       items: page.items.map((item) => {
         const doc = docMap.get(item.documentId);
+        const isDeleted = !doc || Boolean(doc.deleted);
+        const matched = doc ? matchedReviewerMap.get(doc.id) : undefined;
         return {
           ...item,
           documentTitle: doc?.title ?? null,
+          authorId: doc?.authorId ?? null,
           authorName: doc?.authorId
             ? (authorNames.get(doc.authorId) ?? null)
             : null,
           categoryName: doc?.categoryId
             ? (categoryNames.get(doc.categoryId) ?? null)
             : null,
+          teamId: doc?.teamId ?? null,
+          teamName: doc?.teamId ? (teamNames.get(doc.teamId) ?? null) : null,
           documentStatus: doc?.status ?? null,
-          documentDeleted: !doc || Boolean(doc.deleted),
+          documentDeleted: isDeleted,
+          isSelfAuthored: Boolean(
+            user && doc?.authorId && doc.authorId === user.userId,
+          ),
+          unassigned: Boolean(
+            isAdmin && isPendingQuery && !isDeleted && matched && matched.length === 0,
+          ),
         };
       }),
     };
@@ -1266,7 +1456,7 @@ export class DocumentService implements OnModuleInit {
   /** 当前待审任务（复用文档读取权限校验，防止越权窥探审核动态） */
   async getCurrentReview(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    if (actor && !canReadDocument(doc, accessFromUser(actor))) {
+    if (actor && !canReadDocument(doc, accessFromUser(actor, 'manage'))) {
       throw new ForbiddenException('无权查看该文档');
     }
     return this.reviewService.getCurrentReview(id);
@@ -1275,7 +1465,7 @@ export class DocumentService implements OnModuleInit {
   /** 文档全部审核记录（复用文档读取权限校验） */
   async getReviewHistory(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    if (actor && !canReadDocument(doc, accessFromUser(actor))) {
+    if (actor && !canReadDocument(doc, accessFromUser(actor, 'manage'))) {
       throw new ForbiddenException('无权查看该文档');
     }
     return this.reviewService.getReviewHistory(id);

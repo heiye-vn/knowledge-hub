@@ -10,7 +10,6 @@ import {
   Query,
 } from '@nestjs/common';
 import { DocumentService } from './document.service.js';
-import { DocumentReviewService } from './document-review.service.js';
 import { CreateDocumentDto } from './dto/create-document.dto.js';
 import { UpdateDocumentDto } from './dto/update-document.dto.js';
 import { QueryDocumentDto } from './dto/query-document.dto.js';
@@ -39,7 +38,6 @@ import { DocumentSocialService } from './document-social.service.js';
 export class DocumentController {
   constructor(
     private readonly documentService: DocumentService,
-    private readonly reviewService: DocumentReviewService,
     private readonly social: DocumentSocialService,
   ) {}
 
@@ -58,15 +56,18 @@ export class DocumentController {
   /** 审核任务列表（默认待办；status=pending|approved|rejected） */
   @Get('reviews/tasks')
   @Roles(RoleCode.REVIEWER, RoleCode.ADMIN)
-  listReviewTasks(@Query() query: QueryReviewTasksDto) {
-    return this.documentService.listReviewTasks(query);
+  listReviewTasks(
+    @Query() query: QueryReviewTasksDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.documentService.listReviewTasks(query, user);
   }
 
   /** 待审核数量（工作台角标） */
   @Get('reviews/tasks/pending-count')
   @Roles(RoleCode.REVIEWER, RoleCode.ADMIN)
-  pendingReviewCount() {
-    return this.reviewService.getPendingCount();
+  pendingReviewCount(@CurrentUser() user: AuthUser) {
+    return this.documentService.getPendingReviewCount(user);
   }
 
   /** 审核通过：文档转已发布并建三条索引（审核人取自登录态） */
@@ -77,10 +78,7 @@ export class DocumentController {
     @Body() dto: ReviewDecisionDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.documentService.approveReview(taskId, dto, {
-      reviewerId: user.userId,
-      reviewerName: user.realName ?? user.username,
-    });
+    return this.documentService.approveReview(taskId, dto, user);
   }
 
   /** 审核驳回：文档回草稿，作者改稿后可再次提交（reviewComment 必填） */
@@ -91,10 +89,7 @@ export class DocumentController {
     @Body() dto: ReviewDecisionDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.documentService.rejectReview(taskId, dto, {
-      reviewerId: user.userId,
-      reviewerName: user.realName ?? user.username,
-    });
+    return this.documentService.rejectReview(taskId, dto, user);
   }
 
   /** 分页查询文档列表（仅元数据，按用户权限过滤可见性） */

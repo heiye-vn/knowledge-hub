@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { DocumentImportService } from './document-import.service.js';
 import { DocumentImportEntity } from './entities/document-import.entity.js';
+import { RoleCode } from '../common/constants/roles.js';
+import { DocumentStatus } from './document-status.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 
 const actor = { userId: '42', teamIds: [], roles: [] } as unknown as AuthUser;
@@ -87,5 +89,111 @@ describe('document import record dismissal', () => {
         take: 20,
       }),
     );
+  });
+});
+
+vi.mock('./document-resource.reader.js', () => ({
+  SOURCE_RESOURCE_PATH: '__source__',
+  readDocumentResource: vi.fn(async () => ({
+    path: 'assets/chart.png',
+    bytes: Buffer.from('binary'),
+    contentType: 'image/png',
+  })),
+}));
+
+describe('DocumentImportService.readResource 特权审计与切图 60s 去重', () => {
+  const adminActor = {
+    userId: '1',
+    username: 'admin',
+    roles: [RoleCode.ADMIN],
+    permissions: ['*'],
+    teamIds: [],
+  } as unknown as AuthUser;
+
+  const privateDoc = {
+    id: '2001',
+    title: '私有财报',
+    authorId: '42',
+    teamId: null,
+    isPublic: false,
+    status: DocumentStatus.Published,
+    fileName: 'report.pdf',
+    deleted: false,
+  };
+
+  function makeResourceService(opts: {
+    doc?: Record<string, unknown>;
+    setNxExResult?: boolean | Error;
+    redisAvailable?: boolean;
+  } = {}) {
+    const em = {
+      findOneBy: vi.fn().mockResolvedValue(opts.doc ?? privateDoc),
+    };
+    const record = vi.fn();
+    const setNxEx = vi.fn(async () => {
+      if (opts.setNxExResult instanceof Error) throw opts.setNxExResult;
+      return opts.setNxExResult ?? true;
+    });
+    const redis = {
+      isAvailable: () => opts.redisAvailable ?? true,
+      setNxEx,
+    };
+    const service = new DocumentImportService(
+      em as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { record } as never,
+      redis as never,
+    );
+    return { service, record, setNxEx };
+  }
+
+  it('管理员下载他人私有文档源文件时写 admin_view_private 审计（不去重）', async () => {
+    const { service, record, setNxEx } = makeResourceService();
+    await service.readResource('2001', null, adminActor);
+    await service.readResource('2001', null, adminActor);
+
+    expect(setNxEx).not.toHaveBeenCalled();
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin_view_private',
+        targetId: '2001',
+        detail: '管理端下载私有文档源文件',
+      }),
+    );
+  });
+
+  it('管理员查看他人私有文档切图时按 (actorId, docId) 在 60s 内去重审计', async () => {
+    const { service, record, setNxEx } = makeResourceService();
+    setNxEx.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+    await service.readResource('2001', '9001', adminActor);
+    await service.readResource('2001', '9002', adminActor);
+
+    expect(setNxEx).toHaveBeenCalledTimes(2);
+    expect(setNxEx).toHaveBeenCalledWith('kh_audit:admin_view_asset:1:2001', '1', 60);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'admin_view_private',
+        targetId: '2001',
+      }),
+    );
+  });
+
+  it('Redis 不可用时切图审计 fail-open 照常写日志，且公开/作者本人不记特权审计', async () => {
+    const { service, record } = makeResourceService({ redisAvailable: false });
+    await service.readResource('2001', '9001', adminActor);
+    expect(record).toHaveBeenCalledTimes(1);
+
+    const publicService = makeResourceService({
+      doc: { ...privateDoc, isPublic: true },
+    });
+    await publicService.service.readResource('2001', '9001', adminActor);
+    expect(publicService.record).not.toHaveBeenCalled();
   });
 });

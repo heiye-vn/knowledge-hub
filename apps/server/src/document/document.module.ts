@@ -24,6 +24,7 @@ import { ShareController } from './share.controller.js';
 import { NotificationModule } from '../notification/notification.module.js';
 import { RedisModule } from '../redis/redis.module.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { ReviewScopeModule } from '../review-scope/review-scope.module.js';
 
 /**
  * 文档模块
@@ -50,6 +51,8 @@ import { AuditModule } from '../audit/audit.module.js';
     RedisModule,
     // 审计日志：文档写操作（创建/更新/删除/发布/归档）与审核结果埋点
     AuditModule,
+    // 审核范围：团队/分类权限限定与自审禁止校验
+    ReviewScopeModule,
   ],
   controllers: [
     DocumentImportController,

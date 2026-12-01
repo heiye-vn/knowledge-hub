@@ -39,6 +39,7 @@ function makeService(opts: {
   content?: string;
   withAsset?: boolean;
   redisDown?: boolean;
+  config?: Record<string, string | undefined>;
 } = {}) {
   const doc = {
     id: '1',
@@ -134,11 +135,12 @@ function makeService(opts: {
 
   const config = {
     get: (key: string, fallback?: unknown) => {
-      const values: Record<string, string> = {
-        JWT_ACCESS_SECRET: 'test-share-secret',
+      const values: Record<string, string | undefined> = {
+        SHARE_ASSET_SECRET: 'test-share-secret',
         SHARE_ASSET_TTL_SECONDS: '900',
         SHARE_MAX_ATTEMPTS: '10',
         SHARE_ATTEMPT_WINDOW_SECONDS: '600',
+        ...(opts.config ?? {}),
       };
       return values[key] ?? fallback;
     },
@@ -326,5 +328,52 @@ describe('DocumentShareService', () => {
     await expect(service.list('1', reader)).rejects.toBeInstanceOf(ForbiddenException);
     const rows = await service.list('1', author);
     expect(rows[0].expired).toBe(true);
+  });
+
+  it('分享资源签名解耦 JWT_ACCESS_SECRET：不再回退使用 JWT 密钥', async () => {
+    const { service: svcA, plain } = makeService({
+      shares: [shareRow()],
+      content: '![图](/documents/1/assets/900)',
+      withAsset: true,
+      config: {
+        NODE_ENV: 'development',
+        SHARE_ASSET_SECRET: undefined,
+        JWT_ACCESS_SECRET: 'jwt-secret-alpha-123456',
+      },
+    });
+    const { service: svcB } = makeService({
+      shares: [shareRow()],
+      content: '![图](/documents/1/assets/900)',
+      withAsset: true,
+      config: {
+        NODE_ENV: 'development',
+        SHARE_ASSET_SECRET: undefined,
+        JWT_ACCESS_SECRET: 'jwt-secret-beta-654321',
+      },
+    });
+
+    const doc = await svcA.access('abc', {});
+    const matched = doc.content.match(
+      /\/shares\/abc\/assets\/900\?exp=(\d+)&sig=([a-f0-9]{64})/,
+    );
+    expect(matched).not.toBeNull();
+    const [, exp, sig] = matched!;
+    // svcA 与 svcB 的 JWT_ACCESS_SECRET 不同，但因共享独立的默认分享密钥，可互相验签
+    const asset = await svcB.readSharedAsset('abc', '900', exp, sig);
+    expect(asset.bytes.equals(plain)).toBe(true);
+
+    const { service: prodMissing } = makeService({
+      shares: [shareRow()],
+      content: '![图](/documents/1/assets/900)',
+      withAsset: true,
+      config: {
+        NODE_ENV: 'production',
+        SHARE_ASSET_SECRET: undefined,
+        JWT_ACCESS_SECRET: 'a'.repeat(32),
+      },
+    });
+    await expect(prodMissing.access('abc', {})).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
   });
 });

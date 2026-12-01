@@ -1,9 +1,15 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager } from 'typeorm';
 import { nextSnowflakeId } from '../common/snowflake-id.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
-import { canWriteDocument } from './document-access.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { canWriteDocument, isAdminPrivilegeRead } from './document-access.js';
 import { DocumentEntity } from './entities/document.entity.js';
 import { DocumentVersionEntity } from './entities/document-version.entity.js';
 
@@ -35,7 +41,10 @@ export type VersionSummary = {
  */
 @Injectable()
 export class DocumentVersionService {
-  constructor(@InjectEntityManager() private readonly em: EntityManager) {}
+  constructor(
+    @InjectEntityManager() private readonly em: EntityManager,
+    @Optional() private readonly audit?: AuditLogService,
+  ) {}
 
   async recordInitial(
     snapshot: VersionSnapshot,
@@ -91,11 +100,21 @@ export class DocumentVersionService {
     versionId: string,
     user: AuthUser,
   ): Promise<DocumentVersionEntity> {
-    await this.requireWriter(documentId, user);
+    const doc = await this.requireWriter(documentId, user);
     const row = await this.em.findOne(DocumentVersionEntity, {
       where: { id: versionId, documentId },
     });
     if (!row) throw new NotFoundException('版本不存在');
+    if (isAdminPrivilegeRead(doc, user)) {
+      this.audit?.record({
+        actor: user,
+        action: 'admin_view_private',
+        targetType: 'document',
+        targetId: doc.id,
+        targetName: doc.title,
+        detail: `管理端查看私有文档历史版本 v${row.version}`,
+      });
+    }
     return row;
   }
 

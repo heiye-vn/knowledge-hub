@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -35,7 +36,9 @@ import { nextSnowflakeId } from '../common/snowflake-id.js';
 import type { UploadParseDto } from './dto/upload-parse.dto.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 import { RoleCode } from '../common/constants/roles.js';
-import { accessFromUser, canReadDocument } from './document-access.js';
+import { accessFromUser, canReadDocument, isAdminPrivilegeRead } from './document-access.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { RedisService } from '../redis/redis.service.js';
 import {
   decodeUploadFilename,
   getExtension,
@@ -68,6 +71,8 @@ export class DocumentImportService {
     private readonly config: ConfigService,
     private readonly versions: DocumentVersionService,
     private readonly categories: CategoryService,
+    @Optional() private readonly audit?: AuditLogService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   async submit(
@@ -545,7 +550,7 @@ export class DocumentImportService {
       id: documentId,
       deleted: false,
     });
-    if (!doc || !canReadDocument(doc, accessFromUser(actor)))
+    if (!doc || !canReadDocument(doc, accessFromUser(actor, 'manage')))
       throw new NotFoundException('文档资源不存在');
     const resource = await readDocumentResource(
       this.em,
@@ -554,6 +559,11 @@ export class DocumentImportService {
       assetId,
       MAX_IMPORT_BYTES,
     );
+
+    if (isAdminPrivilegeRead(doc, actor)) {
+      await this.recordAdminResourceAudit(doc, assetId, actor);
+    }
+
     return {
       bytes: resource.bytes,
       contentType: resource.contentType,
@@ -561,6 +571,56 @@ export class DocumentImportService {
         ? resource.path.split('/').pop()!
         : (doc.fileName ?? 'document'),
     };
+  }
+
+  /**
+   * 管理员特权读取源文件或内嵌图片时记录审计日志：
+   * - 源文件下载（assetId === null）：每次都记；
+   * - 内嵌图片（assetId !== null）：按 (actorId, documentId) 经 Redis SET NX EX 60 做 60 秒合并去重，
+   *   Redis 不可用或异常时 fail-open 照常记审计，绝不阻塞资源返回。
+   */
+  private async recordAdminResourceAudit(
+    doc: DocumentEntity,
+    assetId: string | null,
+    actor: AuthUser,
+  ): Promise<void> {
+    if (!this.audit) return;
+
+    if (assetId === null) {
+      this.audit.record({
+        actor,
+        action: 'admin_view_private',
+        targetType: 'document',
+        targetId: doc.id,
+        targetName: doc.title,
+        detail: '管理端下载私有文档源文件',
+      });
+      return;
+    }
+
+    let shouldLog = true;
+    if (this.redis?.isAvailable?.()) {
+      try {
+        const key = `kh_audit:admin_view_asset:${actor.userId}:${doc.id}`;
+        shouldLog = await this.redis.setNxEx(key, '1', 60);
+      } catch (err) {
+        this.logger.warn(
+          `内嵌图片特权查阅审计 Redis 去重失败，降级直记审计：${err instanceof Error ? err.message : String(err)}`,
+        );
+        shouldLog = true;
+      }
+    }
+
+    if (shouldLog) {
+      this.audit.record({
+        actor,
+        action: 'admin_view_private',
+        targetType: 'document',
+        targetId: doc.id,
+        targetName: doc.title,
+        detail: '管理端加载私有文档内嵌图片（60s 内合并记录）',
+      });
+    }
   }
 
   private async updateStage(id: string, stage: string): Promise<void> {

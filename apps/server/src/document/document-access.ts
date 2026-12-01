@@ -3,32 +3,101 @@ import type { AuthUser } from '../auth/auth-user.interface.js';
 import { DocumentStatus } from './document-status.js';
 import type { DocumentEntity } from './entities/document.entity.js';
 
-/** 当前用户可读哪些文档：公开 ∪ 所在团队 ∪ 自己写的；管理员/审核员不限制 */
+/** 权限语义：retrieve（RAG/ES/KG 检索零豁免） | manage（管理端/审核阅览） */
+export type DocumentAccessPurpose = 'retrieve' | 'manage';
+
+/** 当前用户可读文档作用域 */
 export type DocumentAccessScope = {
   unrestricted: boolean;
   userId: string;
   teamIds: string[];
+  /** 仅 ROLE_REVIEWER 在 manage 场景下注入：允许阅览的审核负责团队（待审/已发布） */
+  reviewTeamIds?: string[];
+  /** 仅 ROLE_REVIEWER 在 manage 场景下注入：允许阅览的审核负责分类（待审/已发布） */
+  reviewCategoryIds?: string[];
 };
 
-export function accessFromUser(user: AuthUser): DocumentAccessScope {
+/** 最小文档可读鉴权投影 */
+export type ReadableDocRef = Pick<
+  DocumentEntity,
+  'authorId' | 'teamId' | 'isPublic' | 'status'
+> & { categoryId?: string | null };
+
+/**
+ * 构建文档访问作用域：
+ * - purpose = 'retrieve'（默认安全）：彻底取消全部角色豁免，防止私有文档通过检索/问答泄露；
+ * - purpose = 'manage'：管理员 unrestricted=true（配合调用端强制审计）；审核员仅额外放行其负责范围内的待审/已发布文档。
+ */
+export function accessFromUser(
+  user: AuthUser,
+  purpose: DocumentAccessPurpose = 'retrieve',
+): DocumentAccessScope {
   const roles = user.roles ?? [];
+  if (purpose === 'retrieve') {
+    return {
+      unrestricted: false,
+      userId: user.userId,
+      teamIds: user.teamIds ?? [],
+    };
+  }
+
+  if (roles.includes(RoleCode.ADMIN)) {
+    return {
+      unrestricted: true,
+      userId: user.userId,
+      teamIds: user.teamIds ?? [],
+    };
+  }
+
+  if (roles.includes(RoleCode.REVIEWER)) {
+    return {
+      unrestricted: false,
+      userId: user.userId,
+      teamIds: user.teamIds ?? [],
+      reviewTeamIds: user.reviewTeamIds ?? [],
+      reviewCategoryIds: user.reviewCategoryIds ?? [],
+    };
+  }
+
   return {
-    unrestricted:
-      roles.includes(RoleCode.ADMIN) || roles.includes(RoleCode.REVIEWER),
+    unrestricted: false,
     userId: user.userId,
     teamIds: user.teamIds ?? [],
   };
 }
 
 export function canReadDocument(
-  doc: Pick<DocumentEntity, 'authorId' | 'teamId' | 'isPublic' | 'status'>,
+  doc: ReadableDocRef,
   scope: DocumentAccessScope,
 ): boolean {
   if (scope.unrestricted) return true;
   if (doc.authorId && doc.authorId === scope.userId) return true;
+
+  // 审核员在 manage 场景下可查看自己负责团队或分类的待审核/已发布文档（不放行他人草稿/归档）
+  if (
+    (doc.status === DocumentStatus.PendingReview ||
+      doc.status === DocumentStatus.Published) &&
+    ((doc.teamId && scope.reviewTeamIds?.includes(doc.teamId)) ||
+      (doc.categoryId && scope.reviewCategoryIds?.includes(doc.categoryId)))
+  ) {
+    return true;
+  }
+
   if (doc.status !== DocumentStatus.Published) return false;
   if (doc.isPublic) return true;
   return Boolean(doc.teamId && scope.teamIds.includes(doc.teamId));
+}
+
+/**
+ * 判定本次管理端查阅是否属于「管理员特权查阅私有内容」：
+ * 若按 retrieve 常规权限无法读取，但凭借 ROLE_ADMIN unrestricted=true 放行，则必须写入审计日志。
+ */
+export function isAdminPrivilegeRead(
+  doc: ReadableDocRef,
+  user?: AuthUser,
+): boolean {
+  if (!user || !user.roles?.includes(RoleCode.ADMIN)) return false;
+  return !canReadDocument(doc, accessFromUser(user, 'retrieve'));
 }
 
 export function canWriteDocument(
@@ -49,7 +118,6 @@ export const ES_VISIBILITY_FIELDS = {
 /**
  * Elasticsearch 可见性 filter（只筛不打分）。
  * 针对主项目统一使用 snake_case（is_public, author_id, team_id）。
- * 管理员/审核员返回 null，调用方不加过滤。
  */
 export function esVisibilityFilter(
   scope: DocumentAccessScope,

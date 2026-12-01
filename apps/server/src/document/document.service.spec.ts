@@ -6,6 +6,9 @@ import type { DocumentReviewService } from './document-review.service.js';
 import type { DocumentEntity, DocumentStatus } from './entities/document.entity.js';
 import type { SearchIndexService } from '../search/search-index.service.js';
 import { DocumentStatus as Status } from './document-status.js';
+import { RoleCode } from '../common/constants/roles.js';
+import type { ReviewScopeService } from '../review-scope/review-scope.service.js';
+import type { NotificationService } from '../notification/notification.service.js';
 
 const categoryStub = {
   normalize: async (id?: string | null) => id?.trim() || null,
@@ -40,7 +43,7 @@ interface FakeEm {
     criteria?: unknown,
     patch?: Record<string, unknown>,
   ): Promise<undefined>;
-  find(): Promise<unknown[]>;
+  find(entity?: unknown, opts?: unknown): Promise<unknown[]>;
   count(): Promise<number>;
   transaction(cb: (tx: FakeEm) => unknown): Promise<unknown>;
   create(entity: unknown, data: unknown): unknown;
@@ -65,6 +68,8 @@ function makeService(
     requireApproval?: boolean;
     content?: string;
     contentVersion?: number;
+    reviewScope?: Partial<ReviewScopeService>;
+    notifications?: Partial<NotificationService>;
   } = {},
 ) {
   const saved: DocumentEntity[] = [];
@@ -140,6 +145,11 @@ function makeService(
       createdReviews.push({ documentId, beforeStatus });
       return { id: 'review-1', documentId, beforeStatus };
     },
+    loadPendingReview: vi.fn(async () => ({
+      id: 'review-1',
+      documentId: doc?.id ?? '1001',
+      reviewResult: null,
+    })),
     approve: async () => ({ id: 'review-1', documentId: doc?.id ?? '1001' }),
     reject: async () => ({ id: 'review-1', documentId: doc?.id ?? '1001' }),
     withdrawByDocumentId: vi.fn(async (documentId: string) => {
@@ -147,6 +157,7 @@ function makeService(
       return { id: 'review-1', documentId };
     }),
     listTasks: vi.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 20 })),
+    getPendingCount: vi.fn(async () => 0),
     getCurrentReview: vi.fn(async () => null),
     getReviewHistory: vi.fn(async () => []),
   };
@@ -171,6 +182,9 @@ function makeService(
     categoryStub as never,
     versions as never,
     { record: vi.fn() } as never,
+    undefined,
+    opts.reviewScope as ReviewScopeService | undefined,
+    opts.notifications as NotificationService | undefined,
   );
 
   return {
@@ -330,11 +344,19 @@ describe('DocumentService 发布审核流程', () => {
   });
 
   it('审核通过：转已发布并建索引', async () => {
-    const { service } = makeService(makeDoc(3));
+    const doc = {
+      ...makeDoc(3),
+      authorId: 'u-author',
+    } as unknown as DocumentEntity;
+    const { service } = makeService(doc);
     await expect(
       service.approveReview('review-1', {}, {
-        reviewerId: '1000000000000000002',
-        reviewerName: '审核员张三',
+        userId: '1000000000000000002',
+        username: 'reviewer-zhangsan',
+        realName: '审核员张三',
+        roles: [RoleCode.REVIEWER],
+        permissions: [],
+        teamIds: [],
       }),
     ).resolves.toMatchObject({
       status: Status.Published,
@@ -344,12 +366,23 @@ describe('DocumentService 发布审核流程', () => {
   });
 
   it('审核驳回：回草稿', async () => {
-    const { service } = makeService(makeDoc(3));
+    const doc = {
+      ...makeDoc(3),
+      authorId: 'u-author',
+    } as unknown as DocumentEntity;
+    const { service } = makeService(doc);
     await expect(
       service.rejectReview(
         'review-1',
         { reviewComment: '请补充操作步骤' },
-        { reviewerId: '1000000000000000002', reviewerName: '审核员张三' },
+        {
+          userId: '1000000000000000002',
+          username: 'reviewer-zhangsan',
+          realName: '审核员张三',
+          roles: [RoleCode.REVIEWER],
+          permissions: [],
+          teamIds: [],
+        },
       ),
     ).resolves.toMatchObject({
       status: Status.Draft,
@@ -1089,6 +1122,359 @@ describe('DocumentService 审核列表关联与读取权限', () => {
     );
     await expect(service.getCurrentReview('1001', authorUser)).resolves.toBeNull();
     await expect(service.getReviewHistory('1001', authorUser)).resolves.toEqual([]);
+  });
+});
+
+describe('DocumentService T5 审核范围、防自审与提审通知', () => {
+  it('审核员在范围内可审批通过，越权或自审抛 ForbiddenException', async () => {
+    const doc = {
+      ...makeDoc(Status.PendingReview),
+      authorId: 'u-author',
+      teamId: 't-hr',
+      categoryId: 'c-rule',
+    } as unknown as DocumentEntity;
+
+    const inScopeUser = {
+      userId: 'rev-1',
+      username: 'rev1',
+      roles: [RoleCode.REVIEWER],
+      permissions: [],
+      teamIds: [],
+    };
+    const outScopeUser = {
+      userId: 'rev-2',
+      username: 'rev2',
+      roles: [RoleCode.REVIEWER],
+      permissions: [],
+      teamIds: [],
+    };
+    const selfReviewer = {
+      userId: 'u-author',
+      username: 'author',
+      roles: [RoleCode.REVIEWER],
+      permissions: [],
+      teamIds: [],
+    };
+    const selfAdmin = {
+      userId: 'u-author',
+      username: 'admin-author',
+      roles: [RoleCode.ADMIN],
+      permissions: [],
+      teamIds: [],
+    };
+
+    const reviewScope: Partial<ReviewScopeService> = {
+      canReviewDocument: vi.fn(async (_d, actor) => {
+        if (actor.userId === 'u-author') {
+          return { allowed: false as const, reason: 'self_review' as const };
+        }
+        if (actor.userId === 'rev-1') {
+          return { allowed: true };
+        }
+        return { allowed: false as const, reason: 'out_of_scope' as const };
+      }),
+    };
+
+    const { service } = makeService(doc, { reviewScope });
+
+    await expect(
+      service.approveReview('r1', {}, inScopeUser),
+    ).resolves.toMatchObject({ status: Status.Published });
+
+    await expect(
+      service.approveReview('r1', {}, outScopeUser),
+    ).rejects.toThrow(new ForbiddenException('该文档不在您的审核负责范围内'));
+
+    await expect(
+      service.rejectReview('r1', { reviewComment: 'x' }, outScopeUser),
+    ).rejects.toThrow(new ForbiddenException('该文档不在您的审核负责范围内'));
+
+    await expect(
+      service.approveReview('r1', {}, selfReviewer),
+    ).rejects.toThrow(new ForbiddenException('不允许审核自己提交的文档'));
+
+    await expect(
+      service.approveReview('r1', {}, selfAdmin),
+    ).rejects.toThrow(new ForbiddenException('不允许审核自己提交的文档'));
+  });
+
+  it('管理员 listReviewTasks 标记 unassigned 与 isSelfAuthored；审核员待审数按范围过滤', async () => {
+    const doc1 = {
+      ...makeDoc(Status.PendingReview),
+      id: '1001',
+      title: '制度文档',
+      authorId: 'admin-1',
+      teamId: 't1',
+      categoryId: 'c1',
+      deleted: false,
+    } as unknown as DocumentEntity;
+    const doc2 = {
+      ...makeDoc(Status.PendingReview),
+      id: '1002',
+      title: '有审核人文档',
+      authorId: 'u2',
+      teamId: 't2',
+      categoryId: 'c2',
+      deleted: false,
+    } as unknown as DocumentEntity;
+
+    const reviewScope: Partial<ReviewScopeService> = {
+      expandUserScope: vi.fn(async () => ({
+        teamIds: ['t2'],
+        categoryIds: ['c2'],
+        isEmpty: false,
+      })),
+      findMatchedReviewerIdsForDocs: vi.fn(
+        async () =>
+          new Map<string, string[]>([
+            ['1001', []],
+            ['1002', ['rev-2']],
+          ]),
+      ),
+    };
+
+    const { service, em, reviewService } = makeService(doc1, { reviewScope });
+    reviewService.listTasks = vi.fn(async () => ({
+      items: [
+        { id: 'r1', documentId: '1001', reviewResult: null, beforeStatus: 0 },
+        { id: 'r2', documentId: '1002', reviewResult: null, beforeStatus: 0 },
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+    })) as never;
+    em.find = async (entity: unknown) => {
+      const name = (entity as { name?: string })?.name;
+      if (name === 'DocumentEntity') return [doc1, doc2];
+      return [];
+    };
+
+    const adminList = await service.listReviewTasks(
+      { status: 'pending' },
+      {
+        userId: 'admin-1',
+        username: 'admin',
+        roles: [RoleCode.ADMIN],
+        permissions: [],
+        teamIds: [],
+      },
+    );
+    expect(adminList.items[0]).toMatchObject({
+      id: 'r1',
+      unassigned: true,
+      isSelfAuthored: true,
+    });
+    expect(adminList.items[1]).toMatchObject({
+      id: 'r2',
+      unassigned: false,
+      isSelfAuthored: false,
+    });
+
+    await service.getPendingReviewCount({
+      userId: 'rev-2',
+      username: 'rev2',
+      roles: [RoleCode.REVIEWER],
+      permissions: [],
+      teamIds: [],
+    });
+    expect(reviewService.getPendingCount).toHaveBeenCalledWith({
+      unrestricted: false,
+      teamIds: ['t2'],
+      categoryIds: ['c2'],
+      excludeAuthorId: 'rev-2',
+    });
+  });
+
+  it('submitForReview：命中审核员时通知审核员，无匹配时兜底通知管理员', async () => {
+    const doc = {
+      ...makeDoc(Status.Draft),
+      id: '1001',
+      title: '财务管理规定',
+      authorId: 'u-author',
+      teamId: 't-fin',
+      categoryId: 'c-fin',
+    } as unknown as DocumentEntity;
+    const authorActor = {
+      userId: 'u-author',
+      username: 'author',
+      roles: [],
+      permissions: [],
+      teamIds: [],
+    };
+
+    const notifyMatched = vi.fn(async () => undefined);
+    const { service: svcMatched } = makeService(doc, {
+      reviewScope: {
+        findMatchedReviewerIdsForDocs: vi.fn(
+          async () => new Map([['1001', ['rev-fin-1', 'rev-fin-2']]]),
+        ),
+        findActiveAdminIds: vi.fn(async () => ['admin-1']),
+      },
+      notifications: { notify: notifyMatched as never },
+    });
+    await svcMatched.submitForReview('1001', authorActor);
+    expect(notifyMatched).toHaveBeenCalledTimes(2);
+    expect(notifyMatched).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'rev-fin-1',
+        type: 'system',
+        documentId: '1001',
+      }),
+    );
+
+    const notifyFallback = vi.fn(async () => undefined);
+    const { service: svcFallback } = makeService(
+      { ...doc, status: Status.Draft } as unknown as DocumentEntity,
+      {
+        reviewScope: {
+          findMatchedReviewerIdsForDocs: vi.fn(
+            async () => new Map([['1001', []]]),
+          ),
+          findActiveAdminIds: vi.fn(async () => ['admin-1']),
+        },
+        notifications: { notify: notifyFallback as never },
+      },
+    );
+    await svcFallback.submitForReview('1001', authorActor);
+    expect(notifyFallback).toHaveBeenCalledTimes(1);
+    expect(notifyFallback).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'admin-1',
+        title: expect.stringContaining('暂无匹配审核人'),
+      }),
+    );
+  });
+});
+
+describe('DocumentService T6 管理员特权查阅私有文档审计（findOne / listChunks）', () => {
+  const adminActor = {
+    userId: 'admin-1',
+    username: 'admin',
+    roles: [RoleCode.ADMIN],
+    permissions: ['*'],
+    teamIds: ['team-a'],
+  };
+
+  it('findOne(withContent=true) 与 listChunks 在管理员查阅他人私有文档时写入 admin_view_private', async () => {
+    const privateDoc = {
+      id: '3001',
+      title: '机密薪酬制度',
+      authorId: 'u-other',
+      teamId: 'team-secret',
+      isPublic: false,
+      status: Status.Published,
+      deleted: false,
+    } as unknown as DocumentEntity;
+
+    const auditRecord = vi.fn();
+    const em = {
+      findOne: vi.fn(async (_entity: unknown, opts?: { where?: Record<string, unknown> }) => {
+        if (opts?.where && 'documentId' in opts.where) {
+          return { documentId: '3001', content: '机密正文', version: 1 };
+        }
+        return privateDoc;
+      }),
+      find: vi.fn(async () => []),
+    };
+    const findByDocumentId = vi.fn().mockResolvedValue({
+      total: 1,
+      items: [
+        {
+          chunkId: 'c1',
+          chunkIndex: 0,
+          totalChunks: 1,
+          heading: '薪资',
+          content: '秘密条款',
+          charLength: 4,
+          indexedAt: '2026-11-29T10:00:00.000Z',
+        },
+      ],
+    });
+
+    const service = new DocumentService(
+      em as never,
+      {} as RagOrchestrator,
+      {} as SearchIndexService,
+      {} as never,
+      {} as DocumentReviewService,
+      {} as never,
+      {} as never,
+      categoryStub as never,
+      versionStub as never,
+      { record: auditRecord } as never,
+      { findByDocumentId } as never,
+    );
+
+    await service.findOne('3001', true, adminActor);
+    expect(auditRecord).toHaveBeenCalledTimes(1);
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: adminActor,
+        action: 'admin_view_private',
+        targetId: '3001',
+        detail: '管理端查看私有文档详情',
+      }),
+    );
+
+    auditRecord.mockClear();
+    await service.listChunks('3001', adminActor);
+    expect(auditRecord).toHaveBeenCalledTimes(1);
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: adminActor,
+        action: 'admin_view_private',
+        targetId: '3001',
+        detail: '管理端查看私有文档切块',
+      }),
+    );
+  });
+
+  it('管理员查阅公开文档、所在团队已发布文档或自己创建的文档时不触发 admin_view_private', async () => {
+    const publicDoc = {
+      id: '3002',
+      title: '公开员工手册',
+      authorId: 'u-other',
+      teamId: null,
+      isPublic: true,
+      status: Status.Published,
+      deleted: false,
+    } as unknown as DocumentEntity;
+    const ownDraft = {
+      id: '3003',
+      title: '管理员自己的草稿',
+      authorId: 'admin-1',
+      teamId: null,
+      isPublic: false,
+      status: Status.Draft,
+      deleted: false,
+    } as unknown as DocumentEntity;
+
+    for (const target of [publicDoc, ownDraft]) {
+      const auditRecord = vi.fn();
+      const em = {
+        findOne: vi.fn(async (_entity: unknown, opts?: { where?: Record<string, unknown> }) => {
+          if (opts?.where && 'documentId' in opts.where) {
+            return { documentId: target.id, content: '正文', version: 1 };
+          }
+          return target;
+        }),
+        find: vi.fn(async () => []),
+      };
+      const service = new DocumentService(
+        em as never,
+        {} as RagOrchestrator,
+        {} as SearchIndexService,
+        {} as never,
+        {} as DocumentReviewService,
+        {} as never,
+        {} as never,
+        categoryStub as never,
+        versionStub as never,
+        { record: auditRecord } as never,
+      );
+      await service.findOne(target.id, true, adminActor);
+      expect(auditRecord).not.toHaveBeenCalled();
+    }
   });
 });
 

@@ -4,13 +4,13 @@ import {
   HttpException,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { compare, hash } from 'bcryptjs';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { EntityManager } from 'typeorm';
+import { getShareAssetSecret } from '../common/config/security-secrets.js';
 import { nextSnowflakeId } from '../common/snowflake-id.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 import { RedisService } from '../redis/redis.service.js';
@@ -239,20 +239,14 @@ export class DocumentShareService {
       where: { id: documentId, deleted: false },
     });
     if (!doc) throw new NotFoundException('文档不存在');
-    if (!canReadDocument(doc, accessFromUser(user))) {
+    if (!canReadDocument(doc, accessFromUser(user, 'manage'))) {
       throw new ForbiddenException('无权查看该文档');
     }
     return doc;
   }
 
   private assetSecret(): string {
-    const secret =
-      this.config.get<string>('SHARE_ASSET_SECRET') ||
-      this.config.get<string>('JWT_ACCESS_SECRET', 'dev-access-secret');
-    if (!secret) {
-      throw new ServiceUnavailableException('分享资源签名密钥未配置');
-    }
-    return secret;
+    return getShareAssetSecret(this.config);
   }
 
   private assetTtlSeconds(): number {

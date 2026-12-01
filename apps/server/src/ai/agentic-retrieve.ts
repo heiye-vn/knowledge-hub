@@ -81,7 +81,7 @@ export async function retrieveAndGrade(opts: {
     try {
       const rawHits = await opts.retrieval.search(
         { query: usedQuery, topK: opts.topK, mode: opts.mode },
-        opts.user ? accessFromUser(opts.user) : undefined,
+        opts.user ? accessFromUser(opts.user, 'retrieve') : undefined,
       );
       const grade = await opts.rewrite.gradeHits(opts.question, rawHits);
       const result = {
