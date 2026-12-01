@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import {
+  Alert,
   Button,
+  Drawer,
   Form,
   Input,
   Modal,
@@ -14,10 +16,22 @@ import {
   TreeSelect,
   message,
 } from 'antd'
-import { permissionApi, roleApi, userApi } from '../../api'
+import {
+  categoryApi,
+  permissionApi,
+  roleApi,
+  teamApi,
+  userApi,
+} from '../../api'
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth'
-import type { PermissionNode, RoleItem, UserVO } from '../../types'
+import type {
+  CategoryNode,
+  PermissionNode,
+  RoleItem,
+  TeamTreeNode,
+  UserVO,
+} from '../../types'
 import { formatTime } from '../../utils'
 
 interface PermSelectNode {
@@ -25,6 +39,11 @@ interface PermSelectNode {
   value: string
   key: string
   children?: PermSelectNode[]
+}
+
+interface TreeSelectLabeledValue {
+  value: string
+  label?: React.ReactNode
 }
 
 function toTreeSelect(nodes: PermissionNode[]): PermSelectNode[] {
@@ -36,6 +55,32 @@ function toTreeSelect(nodes: PermissionNode[]): PermSelectNode[] {
   }))
 }
 
+function toTeamTreeSelect(nodes: TeamTreeNode[]): PermSelectNode[] {
+  return nodes.map((n) => ({
+    title: n.teamName,
+    value: n.id,
+    key: n.id,
+    children: n.children?.length ? toTeamTreeSelect(n.children) : undefined,
+  }))
+}
+
+function toCategoryTreeSelect(nodes: CategoryNode[]): PermSelectNode[] {
+  return nodes.map((n) => ({
+    title: n.name,
+    value: n.id,
+    key: n.id,
+    children: n.children?.length ? toCategoryTreeSelect(n.children) : undefined,
+  }))
+}
+
+function normalizeTreeSelectIds(
+  values: Array<string | TreeSelectLabeledValue>,
+): string[] {
+  return values
+    .map((v) => (typeof v === 'string' ? v : v.value))
+    .filter((id): id is string => Boolean(id))
+}
+
 export default function UsersPage() {
   const currentUser = useAuth()
   const [keyword, setKeyword] = useState('')
@@ -44,6 +89,8 @@ export default function UsersPage() {
   const [items, setItems] = useState<UserVO[]>([])
   const [roles, setRoles] = useState<RoleItem[]>([])
   const [permTree, setPermTree] = useState<PermissionNode[]>([])
+  const [teamTree, setTeamTree] = useState<TeamTreeNode[]>([])
+  const [categoryTree, setCategoryTree] = useState<CategoryNode[]>([])
   const [loading, setLoading] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<UserVO | null>(null)
@@ -60,6 +107,19 @@ export default function UsersPage() {
   // 用户直接赋权（主项目扩展特性）
   const [permUser, setPermUser] = useState<UserVO | null>(null)
   const [userPermCodes, setUserPermCodes] = useState<string[]>([])
+
+  // 审核范围配置（按团队 / 分类）
+  const [scopeUser, setScopeUser] = useState<UserVO | null>(null)
+  const [scopeLoading, setScopeLoading] = useState(false)
+  const [scopeSaving, setScopeSaving] = useState(false)
+  const [scopeTeamValues, setScopeTeamValues] = useState<
+    Array<string | TreeSelectLabeledValue>
+  >([])
+  const [scopeCatValues, setScopeCatValues] = useState<
+    Array<string | TreeSelectLabeledValue>
+  >([])
+  const [includeTeamChildren, setIncludeTeamChildren] = useState(true)
+  const [includeCatChildren, setIncludeCatChildren] = useState(true)
 
   const [createForm] = Form.useForm()
   const [editForm] = Form.useForm()
@@ -86,6 +146,8 @@ export default function UsersPage() {
     void load(1)
     roleApi.list().then(setRoles).catch(() => undefined)
     permissionApi.tree().then(setPermTree).catch(() => undefined)
+    teamApi.tree().then(setTeamTree).catch(() => undefined)
+    categoryApi.tree().then(setCategoryTree).catch(() => undefined)
   }, [])
 
   function openEdit(row: UserVO) {
@@ -96,6 +158,73 @@ export default function UsersPage() {
       email: row.email ?? '',
       enabled: row.status === 1,
     })
+  }
+
+  async function openReviewScopes(row: UserVO) {
+    setScopeUser(row)
+    setScopeLoading(true)
+    try {
+      const res = await userApi.getReviewScopes(row.id)
+      const teamRules = res.items.filter((i) => i.scopeType === 1)
+      const catRules = res.items.filter((i) => i.scopeType === 2)
+      setScopeTeamValues(
+        teamRules.map((i) => ({
+          value: i.scopeId,
+          label: i.scopeName || i.scopeId,
+        })),
+      )
+      setScopeCatValues(
+        catRules.map((i) => ({
+          value: i.scopeId,
+          label: i.scopeName || i.scopeId,
+        })),
+      )
+      setIncludeTeamChildren(
+        teamRules.length ? teamRules.some((i) => i.includeChildren) : true,
+      )
+      setIncludeCatChildren(
+        catRules.length ? catRules.some((i) => i.includeChildren) : true,
+      )
+    } catch (error) {
+      message.error(
+        error instanceof ApiError ? error.message : '读取审核范围失败',
+      )
+      setScopeTeamValues([])
+      setScopeCatValues([])
+      setIncludeTeamChildren(true)
+      setIncludeCatChildren(true)
+    } finally {
+      setScopeLoading(false)
+    }
+  }
+
+  async function saveReviewScopes() {
+    if (!scopeUser) return
+    setScopeSaving(true)
+    try {
+      const teamIds = normalizeTreeSelectIds(scopeTeamValues)
+      const catIds = normalizeTreeSelectIds(scopeCatValues)
+      await userApi.updateReviewScopes(scopeUser.id, [
+        ...teamIds.map((scopeId) => ({
+          scopeType: 1 as const,
+          scopeId,
+          includeChildren: includeTeamChildren,
+        })),
+        ...catIds.map((scopeId) => ({
+          scopeType: 2 as const,
+          scopeId,
+          includeChildren: includeCatChildren,
+        })),
+      ])
+      message.success('审核范围配置已更新')
+      setScopeUser(null)
+    } catch (error) {
+      message.error(
+        error instanceof ApiError ? error.message : '保存审核范围失败',
+      )
+    } finally {
+      setScopeSaving(false)
+    }
   }
 
   async function toggleStatus(row: UserVO) {
@@ -177,9 +306,10 @@ export default function UsersPage() {
           { title: '最近登录', dataIndex: 'lastLoginAt', width: 168, render: formatTime },
           {
             title: '操作',
-            width: 340,
+            width: 400,
             render: (_: unknown, row: UserVO) => {
               const isSelf = row.id === currentUser?.userId
+              const isReviewer = row.roleCodes?.includes('ROLE_REVIEWER')
               return (
                 <Space size={12} wrap>
                   <a onClick={() => openEdit(row)}>编辑</a>
@@ -219,6 +349,9 @@ export default function UsersPage() {
                   >
                     分配角色
                   </a>
+                  {isReviewer && (
+                    <a onClick={() => void openReviewScopes(row)}>审核范围</a>
+                  )}
                   <a
                     onClick={async () => {
                       setPermUser(row)
@@ -504,6 +637,110 @@ export default function UsersPage() {
           maxTagCount={6}
         />
       </Modal>
+
+      {/* 审核范围配置抽屉 */}
+      <Drawer
+        title={
+          scopeUser
+            ? `审核范围配置 - ${scopeUser.realName || scopeUser.username}`
+            : '审核范围配置'
+        }
+        width={480}
+        open={Boolean(scopeUser)}
+        onClose={() => setScopeUser(null)}
+        footer={
+          <Space style={{ float: 'right' }}>
+            <Button onClick={() => setScopeUser(null)}>取消</Button>
+            <Button
+              type="primary"
+              loading={scopeSaving}
+              disabled={scopeLoading}
+              onClick={() => void saveReviewScopes()}
+            >
+              保存配置
+            </Button>
+          </Space>
+        }
+      >
+        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          <Alert
+            type="info"
+            showIcon
+            message="负责范围说明"
+            description="审核员可审核命中「负责团队」或「负责分类」的待审文档（满足其一即可）；未配置任何范围时其审核队列为空；所有角色均禁止审核自己提交的文档。"
+          />
+
+          <div>
+            <Space
+              style={{
+                width: '100%',
+                justifyContent: 'space-between',
+                marginBottom: 8,
+              }}
+            >
+              <span style={{ fontWeight: 500 }}>负责团队</span>
+              <Space size={8}>
+                <span style={{ color: '#595959', fontSize: 12 }}>
+                  包含子团队
+                </span>
+                <Switch
+                  size="small"
+                  checked={includeTeamChildren}
+                  onChange={setIncludeTeamChildren}
+                  disabled={scopeLoading}
+                />
+              </Space>
+            </Space>
+            <TreeSelect
+              treeData={toTeamTreeSelect(teamTree)}
+              value={scopeTeamValues}
+              onChange={setScopeTeamValues}
+              treeCheckable
+              treeCheckStrictly
+              treeDefaultExpandAll
+              allowClear
+              disabled={scopeLoading}
+              placeholder="选择该审核员负责审核的团队"
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div>
+            <Space
+              style={{
+                width: '100%',
+                justifyContent: 'space-between',
+                marginBottom: 8,
+              }}
+            >
+              <span style={{ fontWeight: 500 }}>负责分类</span>
+              <Space size={8}>
+                <span style={{ color: '#595959', fontSize: 12 }}>
+                  包含子分类
+                </span>
+                <Switch
+                  size="small"
+                  checked={includeCatChildren}
+                  onChange={setIncludeCatChildren}
+                  disabled={scopeLoading}
+                />
+              </Space>
+            </Space>
+            <TreeSelect
+              treeData={toCategoryTreeSelect(categoryTree)}
+              value={scopeCatValues}
+              onChange={setScopeCatValues}
+              treeCheckable
+              treeCheckStrictly
+              treeDefaultExpandAll
+              allowClear
+              disabled={scopeLoading}
+              placeholder="选择该审核员负责审核的文档分类"
+              style={{ width: '100%' }}
+            />
+          </div>
+        </Space>
+      </Drawer>
     </div>
   )
 }

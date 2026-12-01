@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, Input, Modal, Select, Space, Table, Tag, message } from 'antd'
+import {
+  Button,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  message,
+} from 'antd'
 import { documentApi } from '../../api'
 import { ApiError } from '../../api/client'
 import type { ReviewTask } from '../../types'
@@ -81,8 +91,26 @@ export default function ReviewsPage() {
                   </Space>
                 )
               }
-              return <Link to={`/documents/${row.documentId}`}>{title}</Link>
+              return (
+                <Space size={6}>
+                  <Link to={`/documents/${row.documentId}`}>{title}</Link>
+                  {row.unassigned && (
+                    <Tooltip title="暂无匹配审核范围的启用审核员，建议由管理员处理或补充审核范围">
+                      <Tag color="warning" style={{ marginInlineEnd: 0 }}>
+                        无匹配审核人
+                      </Tag>
+                    </Tooltip>
+                  )}
+                </Space>
+              )
             },
+          },
+          {
+            title: '团队',
+            dataIndex: 'teamName',
+            width: 120,
+            ellipsis: true,
+            render: (v?: string | null) => v || '-',
           },
           {
             title: '分类',
@@ -132,6 +160,15 @@ export default function ReviewsPage() {
               if (row.reviewResult != null) return '-'
               if (row.documentDeleted) {
                 return <span style={{ color: '#8c8c8c' }}>文档已删</span>
+              }
+              if (row.isSelfAuthored) {
+                return (
+                  <Tooltip title="不允许审核自己提交的文档">
+                    <span style={{ color: '#8c8c8c', cursor: 'not-allowed' }}>
+                      不可自审
+                    </span>
+                  </Tooltip>
+                )
               }
               return (
                 <Space>

@@ -273,10 +273,15 @@ export interface ReviewTask {
   id: string
   documentId: string
   documentTitle?: string | null
+  authorId?: string | null
   authorName?: string | null
   categoryName?: string | null
+  teamId?: string | null
+  teamName?: string | null
   documentStatus?: number | null
   documentDeleted?: boolean
+  unassigned?: boolean
+  isSelfAuthored?: boolean
   reviewerId?: string | null
   reviewerName?: string | null
   reviewResult?: number | null
@@ -284,6 +289,20 @@ export interface ReviewTask {
   beforeStatus: number
   reviewedAt?: string | null
   createdAt: string
+}
+
+/** 审核范围规则（1 = 团队，2 = 文档分类） */
+export interface ReviewScopeItem {
+  id?: string
+  scopeType: 1 | 2
+  scopeId: string
+  scopeName?: string | null
+  includeChildren: boolean
+}
+
+export interface UserReviewScopesResult {
+  userId: string
+  items: ReviewScopeItem[]
 }
 
 export interface RagReindexResult {

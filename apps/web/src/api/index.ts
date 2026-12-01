@@ -35,6 +35,7 @@ import type {
   SharePreview,
   TeamItem,
   TeamTreeNode,
+  UserReviewScopesResult,
   UserStats,
   UserVO,
   ViewTrendPoint,
@@ -303,6 +304,13 @@ export const userApi = {
       `/users/${id}/permissions`,
       { permissionCodes },
     ),
+  getReviewScopes: (id: string) =>
+    get<UserReviewScopesResult>(`/users/${id}/review-scopes`),
+  updateReviewScopes: (
+    id: string,
+    items: Array<{ scopeType: 1 | 2; scopeId: string; includeChildren: boolean }>,
+  ) =>
+    put<UserReviewScopesResult>(`/users/${id}/review-scopes`, { items }),
 }
 
 export const roleApi = {
