@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChatOpenAI } from '@langchain/openai';
+import { LlmFactory } from '../model/llm.factory.js';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import { MemoryClient, type Memory } from 'mem0ai';
 import { ChatMemoryMirrorService } from './chat-memory-mirror.service.js';
+import { wrapUntrustedBlock } from './prompt-guard.js';
 
 const memorySchema = z.object({
   write_user: z
@@ -100,6 +101,7 @@ export class ChatLongMemoryService {
   constructor(
     config: ConfigService,
     private readonly mirror?: ChatMemoryMirrorService,
+    @Optional() llmFactory?: LlmFactory,
   ) {
     this.topK = Number(config.get('MEM0_TOP_K', 5));
     this.injectMaxItems = Number(config.get('CHAT_MEMORY_INJECT_MAX_ITEMS', 8));
@@ -120,31 +122,13 @@ export class ChatLongMemoryService {
       this.logger.warn('未配置 MEM0_API_KEY，跳过长期记忆');
     }
 
-    const apiKey =
-      config.get<string>('LLM_API_KEY') ||
-      config.get<string>('EMBEDDING_API_KEY') ||
-      config.get<string>('OPENAI_API_KEY') ||
-      '';
     // 分类能力与存储能力解耦：没有 MEM0_API_KEY 也要能初始化分类器，
     // 否则离线评测（只测判定正确性、不写 Mem0）无法复用线上同一套提示词。
-    if (!apiKey) return;
-
-    const baseURL = config.get<string>(
-      'LLM_BASE_URL',
-      'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    );
-    const modelName = config.get<string>('LLM_MODEL', 'qwen3.8-flash');
-
     // 分类是结构化输出，关思考更容易稳
-    const llm = new ChatOpenAI({
-      apiKey,
-      model: modelName,
-      temperature: 0,
-      timeout: Number(config.get('AI_CHAT_TIMEOUT_MS', 60000)),
-      maxRetries: 0,
-      useResponsesApi: false,
-      configuration: { baseURL },
-    });
+    const factory = llmFactory ?? new LlmFactory(config);
+    const llm = factory.createChat('memory');
+    if (!llm) return;
+
     this.classifier = llm.withStructuredOutput(
       memorySchema,
     ) as ChatLongMemoryService['classifier'];
@@ -196,8 +180,9 @@ export class ChatLongMemoryService {
       this.formatBlock('【当前会话记忆】', hits.session),
     ].filter((block): block is string => Boolean(block));
     if (!blocks.length) return null;
+    const wrapped = wrapUntrustedBlock('user_memory', blocks.join('\n\n'));
     return new SystemMessage(
-      `${blocks.join('\n\n')}\n\n以上仅作背景，制度/流程以本轮检索资料为准，不要用记忆替代文档。`,
+      `${wrapped}\n\n以上仅作背景，制度/流程以本轮检索资料为准，不要用记忆替代文档。`,
     );
   }
 

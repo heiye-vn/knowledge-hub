@@ -5,7 +5,9 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import { RedisService } from '../redis/redis.service.js';
@@ -18,14 +20,14 @@ import {
 const KEY_PREFIX = 'kh_auth:rate:';
 
 /**
- * 认证类接口限流守卫（Redis 计数，多实例共享）。
+ * 接口限流守卫（Redis 计数，多实例共享）。
  *
  * 【降级决策】Redis 不可用时 **fail-open**：限流是防滥用，不是身份核验；
- * 若 fail-closed，Redis 抖动会把登录入口整体打死。与之相对，
+ * 若 fail-closed，Redis 抖动会把登录与问答入口整体打死。与之相对，
  * 验证码校验本身是 fail-closed（见 PasswordResetService），两者方向刻意相反。
  *
  * 【易错】INCR 与 EXPIRE 必须原子（Lua）：分两步时进程在中间退出会留下
- * 永不过期的计数键，该账号/IP 会被永久限流。
+ * 永不过期的计数键，该账号/IP/用户会被永久限流。
  */
 @Injectable()
 export class AuthRateLimitGuard implements CanActivate {
@@ -34,6 +36,7 @@ export class AuthRateLimitGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly redis: RedisService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -44,7 +47,7 @@ export class AuthRateLimitGuard implements CanActivate {
     if (!rules?.length) return true;
 
     if (!this.redis.isAvailable()) {
-      this.logger.warn('Redis 不可用，认证限流降级放行（fail-open）');
+      this.logger.warn('Redis 不可用，限流降级放行（fail-open）');
       return true;
     }
 
@@ -53,8 +56,11 @@ export class AuthRateLimitGuard implements CanActivate {
     const response = http.getResponse<Response>();
 
     for (const rule of rules) {
+      const limit = this.resolveLimit(rule);
+      if (limit <= 0) continue;
+
       const value = this.resolveDimension(rule.dimension, request);
-      // 账号维度取不到值（如注册只带 username、重置只带 email）时跳过该规则
+      // 账号/用户维度取不到值（如注册只带 username、重置只带 email）时跳过该规则
       if (!value) continue;
 
       const key = `${KEY_PREFIX}${routeOf(request)}:${rule.dimension}:${value}`;
@@ -68,7 +74,7 @@ export class AuthRateLimitGuard implements CanActivate {
         return true;
       }
 
-      if (count > rule.limit) {
+      if (count > limit) {
         const retryAfter = await this.redis
           .ttl(key)
           .catch(() => rule.windowSeconds);
@@ -83,12 +89,32 @@ export class AuthRateLimitGuard implements CanActivate {
     return true;
   }
 
+  private resolveLimit(rule: RateLimitRule): number {
+    if (rule.limitEnv && this.config) {
+      const raw = this.config.get<string | number>(rule.limitEnv);
+      if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) {
+          return Math.floor(parsed);
+        }
+      }
+    }
+    return rule.limit;
+  }
+
   private resolveDimension(
     dimension: RateLimitDimension,
     request: Request,
   ): string | null {
     if (dimension === 'ip') {
       return request.ip ?? request.socket?.remoteAddress ?? null;
+    }
+
+    if (dimension === 'user') {
+      const user = (request as Request & { user?: { userId?: string } }).user;
+      return typeof user?.userId === 'string' && user.userId
+        ? user.userId
+        : null;
     }
 
     const body = (request.body ?? {}) as Record<string, unknown>;

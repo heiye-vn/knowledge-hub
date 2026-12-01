@@ -5,11 +5,16 @@ import type { RedisService } from '../redis/redis.service.js';
 import type { RateLimitRule } from './rate-limit.decorator.js';
 import { AuthRateLimitGuard } from './rate-limit.guard.js';
 
-function makeContext(body: Record<string, unknown> = {}, ip = '10.0.0.1') {
+function makeContext(
+  body: Record<string, unknown> = {},
+  ip = '10.0.0.1',
+  user?: { userId?: string },
+) {
   const response = { setHeader: vi.fn() };
   const request = {
     ip,
     body,
+    ...(user ? { user } : {}),
     socket: { remoteAddress: ip },
     route: { path: '/auth/login' },
     path: '/auth/login',
@@ -34,6 +39,7 @@ function makeGuard(
     available?: boolean;
     counts?: number[];
     fail?: boolean;
+    config?: Record<string, string | undefined>;
   } = {},
 ) {
   const reflector = {
@@ -48,9 +54,15 @@ function makeGuard(
     }),
     ttl: vi.fn(async () => 42),
   };
+  const config = behavior.config
+    ? ({
+        get: (key: string) => behavior.config?.[key],
+      } as never)
+    : undefined;
   const guard = new AuthRateLimitGuard(
     reflector as unknown as Reflector,
     redis as unknown as RedisService,
+    config,
   );
   return { guard, redis, reflector };
 }
@@ -134,5 +146,45 @@ describe('AuthRateLimitGuard', () => {
     const { context } = makeContext();
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
+
+  it('user 维度按 req.user.userId 限流，并支持 limitEnv 覆盖与关闭', async () => {
+    const { guard, redis } = makeGuard(
+      [
+        {
+          dimension: 'user',
+          limit: 10,
+          limitEnv: 'CHAT_RATE_LIMIT_PER_MINUTE',
+          windowSeconds: 60,
+        },
+      ],
+      { counts: [2, 3], config: { CHAT_RATE_LIMIT_PER_MINUTE: '2' } },
+    );
+    const first = makeContext({}, '10.0.0.1', { userId: 'u-99' });
+    await expect(guard.canActivate(first.context)).resolves.toBe(true);
+    expect(redis.incrementWithTtl).toHaveBeenCalledWith(
+      expect.stringContaining(':user:u-99'),
+      60,
+    );
+
+    const second = makeContext({}, '10.0.0.1', { userId: 'u-99' });
+    await expect(guard.canActivate(second.context)).rejects.toMatchObject({
+      status: 429,
+    });
+
+    const disabled = makeGuard(
+      [
+        {
+          dimension: 'user',
+          limit: 1,
+          limitEnv: 'CHAT_RATE_LIMIT_PER_MINUTE',
+          windowSeconds: 60,
+        },
+      ],
+      { counts: [999], config: { CHAT_RATE_LIMIT_PER_MINUTE: '0' } },
+    );
+    const third = makeContext({}, '10.0.0.1', { userId: 'u-99' });
+    await expect(disabled.guard.canActivate(third.context)).resolves.toBe(true);
+    expect(disabled.redis.incrementWithTtl).not.toHaveBeenCalled();
   });
 });

@@ -51,6 +51,6 @@ import { UserModule } from '../user/user.module.js';
       useClass: PermissionsGuard,
     },
   ],
-  exports: [AuthService],
+  exports: [AuthService, AuthRateLimitGuard],
 })
 export class AuthModule {}

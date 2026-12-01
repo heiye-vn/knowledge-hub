@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module.js';
 import { RagModule } from '../rag/rag.module.js';
 import { RedisModule } from '../redis/redis.module.js';
 import { KgModule } from '../kg/kg.module.js';
@@ -11,10 +12,11 @@ import { ChatMemoryMirrorService } from './chat-memory-mirror.service.js';
 import { ChatQueryRewriteService } from './chat-query-rewrite.service.js';
 import { ChatHistoryCompressor } from './chat-history-compressor.service.js';
 import { WebSearchService } from './web-search.service.js';
+import { LlmUsageService } from './llm-usage.service.js';
 import { AiController } from './ai.controller.js';
 
 /**
- * AI 对话模块（对话 + 会话持久化 + 流式 + 双层记忆 + Agentic RAG）
+ * AI 对话模块（对话 + 会话持久化 + 流式 + 双层记忆 + Agentic RAG + 用量与限流）
  *
  * rerank 精排内聚在 RagModule
  * （检索链路组件），本模块承载意图路由、检索评估/改写、Agent 工具编排
@@ -26,7 +28,7 @@ import { AiController } from './ai.controller.js';
  * 关闭时不产生任何写入。
  */
 @Module({
-  imports: [RagModule, KgModule, RedisModule],
+  imports: [RagModule, KgModule, RedisModule, AuthModule],
   controllers: [AiController],
   providers: [
     AiChatService,
@@ -38,6 +40,7 @@ import { AiController } from './ai.controller.js';
     ChatQueryRewriteService,
     ChatHistoryCompressor,
     WebSearchService,
+    LlmUsageService,
   ],
 })
 export class AiModule {}

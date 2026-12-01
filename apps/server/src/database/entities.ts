@@ -1,6 +1,7 @@
 import { AiMemoryEntity } from '../ai/entities/ai-memory.entity.js';
 import { AiMessageEntity } from '../ai/entities/ai-message.entity.js';
 import { AiSessionEntity } from '../ai/entities/ai-session.entity.js';
+import { LlmUsageEntity } from '../ai/entities/llm-usage.entity.js';
 import { DocumentContentEntity } from '../document/entities/document-content.entity.js';
 import { DocumentReviewEntity } from '../document/entities/document-review.entity.js';
 import { DocumentEntity } from '../document/entities/document.entity.js';
@@ -24,6 +25,7 @@ import { UserPermissionEntity } from '../user/entities/user-permission.entity.js
 import { UserRoleEntity } from '../user/entities/user-role.entity.js';
 import { UserEntity } from '../user/entities/user.entity.js';
 import { IndexOutboxEntity } from '../indexing/entities/index-outbox.entity.js';
+import { ReviewScopeEntity } from '../review-scope/entities/review-scope.entity.js';
 
 /**
  * 实体清单（单一事实源）：
@@ -37,6 +39,7 @@ export const ENTITIES = [
   DocumentResourceEntity,
   DocumentContentEntity,
   DocumentReviewEntity,
+  ReviewScopeEntity,
   CategoryEntity,
   CommentEntity,
   DocumentLikeEntity,
@@ -57,5 +60,6 @@ export const ENTITIES = [
   AiSessionEntity,
   AiMessageEntity,
   AiMemoryEntity,
+  LlmUsageEntity,
   IndexOutboxEntity,
 ];

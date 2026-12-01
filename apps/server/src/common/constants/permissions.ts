@@ -59,4 +59,5 @@ export const ADMIN_OPERATION_PERMISSIONS = [
   'system:permission:edit',
   'system:permission:delete',
   'system:team',
+  'system:usage',
 ] as const;

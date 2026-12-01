@@ -10,15 +10,18 @@ import {
   Query,
   Res,
   ServiceUnavailableException,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AiChatService } from './ai-chat.service.js';
 import { AiStreamService } from './ai-stream.service.js';
 import { ChatSessionService } from './chat-session.service.js';
 import { ChatLongMemoryService } from './chat-long-memory.service.js';
+import { LlmUsageService } from './llm-usage.service.js';
 import { ChatDto } from './dto/chat.dto.js';
 import { ChatStreamDto } from './dto/chat-stream.dto.js';
 import { QueryMemoryDto } from './dto/memory.dto.js';
+import { QueryUsageSummaryDto } from './dto/usage.dto.js';
 import {
   CreateSessionDto,
   QuerySessionDto,
@@ -26,10 +29,12 @@ import {
 } from './dto/session.dto.js';
 import { RequirePermission } from '../auth/decorators/require-permission.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
+import { AuthRateLimit } from '../auth/rate-limit.decorator.js';
+import { AuthRateLimitGuard } from '../auth/rate-limit.guard.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 
 /**
- * AI 对话接口（v11 对话 + v13 会话持久化 + v17 Agentic RAG + v22 记忆治理）
+ * AI 对话接口（v11 对话 + v13 会话持久化 + v17 Agentic RAG + v22 记忆治理 + 用量与限流）
  *
  * 意图路由 → 检索评估 → 不足时改写再查 → 按需联网 → [n] 引用溯源；
  * 每轮问答写入本人会话（kh_ai_session / kh_ai_message），支持会话列表、
@@ -38,7 +43,8 @@ import type { AuthUser } from '../auth/auth-user.interface.js';
  * 记忆治理（feat-v22）：长期记忆可查、可删、可全清。删除单条必须先由
  * 服务层比对 userId（Mem0 的 delete 本身不校验归属），越权与不存在统一 404。
  *
- * 鉴权：全部接口挂 search 权限码（与文档级全文搜索同码）。
+ * 鉴权与配额：问答端点挂 search 权限码、用户级限流与日 Token 配额检查；
+ * 用量汇总挂 system:usage 权限码。
  */
 @Controller('ai')
 export class AiController {
@@ -47,6 +53,7 @@ export class AiController {
     private readonly aiStream: AiStreamService,
     private readonly sessions: ChatSessionService,
     private readonly memory: ChatLongMemoryService,
+    private readonly usage: LlmUsageService,
   ) {}
 
   /**
@@ -55,7 +62,15 @@ export class AiController {
    */
   @Post('chat')
   @RequirePermission('search')
-  chat(@Body() dto: ChatDto, @CurrentUser() user: AuthUser) {
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit({
+    dimension: 'user',
+    limit: 10,
+    limitEnv: 'CHAT_RATE_LIMIT_PER_MINUTE',
+    windowSeconds: 60,
+  })
+  async chat(@Body() dto: ChatDto, @CurrentUser() user: AuthUser) {
+    await this.usage.assertWithinDailyQuota(user.userId);
     return this.aiChat.chat(
       dto.content,
       dto.topK ?? 5,
@@ -71,12 +86,27 @@ export class AiController {
    */
   @Post('chat/stream')
   @RequirePermission('search')
-  streamChat(
+  @UseGuards(AuthRateLimitGuard)
+  @AuthRateLimit({
+    dimension: 'user',
+    limit: 10,
+    limitEnv: 'CHAT_RATE_LIMIT_PER_MINUTE',
+    windowSeconds: 60,
+  })
+  async streamChat(
     @Body() dto: ChatStreamDto,
     @CurrentUser() user: AuthUser,
     @Res() res: Response,
   ) {
+    await this.usage.assertWithinDailyQuota(user.userId);
     return this.aiStream.streamChat(dto, user, res);
+  }
+
+  /** LLM Token 用量汇总（按日期区间、用户与用途聚合） */
+  @Get('usage/summary')
+  @RequirePermission('system:usage')
+  getUsageSummary(@Query() query: QueryUsageSummaryDto) {
+    return this.usage.getSummary(query);
   }
 
   /** 本人会话分页，最近活跃在前 */
@@ -157,7 +187,7 @@ export class AiController {
    * 清空我的全部长期记忆（含各会话上下文）。
    *
    * 语义刻意定为「全清」：Mem0 的 deleteAll 无法表达「只删 runId 为空」，
-   * 自行分页筛 runId 会因删除导致页码偏移而漏删，不如把语义说清楚。
+   * 自行分页筛 runId 会因删除导致页码偏移而漏删，因此不提供「只清画像」入口。
    */
   @Delete('memory')
   @RequirePermission('search')

@@ -1,10 +1,12 @@
 import {
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChatOpenAI } from '@langchain/openai';
+import type { ChatOpenAI } from '@langchain/openai';
+import { LlmFactory } from '../model/llm.factory.js';
 import {
   HumanMessage,
   SystemMessage,
@@ -12,6 +14,12 @@ import {
 } from '@langchain/core/messages';
 import { RetrievalService } from '../rag/retrieval.service.js';
 import { packHitContext } from './context-budget.js';
+import {
+  PROMPT_INJECTION_GUARD_RULE,
+  formatGuardedKbHit,
+  formatGuardedWebItems,
+  wrapUntrustedBlock,
+} from './prompt-guard.js';
 import type { SearchHit, SearchMode } from '../rag/types/rag.types.js';
 import { ChatSessionService } from './chat-session.service.js';
 import { ChatShortMemoryService } from './chat-short-memory.service.js';
@@ -21,6 +29,10 @@ import {
   type ChatIntent,
 } from './chat-query-rewrite.service.js';
 import { ChatHistoryCompressor } from './chat-history-compressor.service.js';
+import {
+  getLlmUsageContext,
+  runWithLlmUsageContext,
+} from './llm-usage-context.js';
 import { retrieveUntilRelevant } from './agentic-retrieve.js';
 import { WebSearchService, type WebSearchResult } from './web-search.service.js';
 import { formatGraphSystemText } from '../kg/chat-graph.js';
@@ -82,28 +94,10 @@ export class AiChatService {
     private readonly webSearch: WebSearchService,
     private readonly graph: GraphBuildService,
     private readonly compressor: ChatHistoryCompressor,
+    @Optional() llmFactory?: LlmFactory,
   ) {
-    const apiKey =
-      config.get<string>('LLM_API_KEY') ||
-      config.get<string>('EMBEDDING_API_KEY') ||
-      config.get<string>('OPENAI_API_KEY') ||
-      undefined;
-    if (!apiKey) return;
-
-    const baseUrl = config.get<string>(
-      'LLM_BASE_URL',
-      'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    );
-    const model = config.get<string>('LLM_MODEL', 'qwen3.8-flash');
-
-    this.llm = new ChatOpenAI({
-      apiKey,
-      model,
-      temperature: 0.2,
-      timeout: Number(config.get('AI_CHAT_TIMEOUT_MS', 60000)),
-      maxRetries: 0,
-      configuration: { baseURL: baseUrl },
-    });
+    const factory = llmFactory ?? new LlmFactory(config);
+    this.llm = factory.createChat('chat');
   }
 
   async chat(
@@ -119,25 +113,30 @@ export class AiChatService {
       return { sessionId: sessionId ?? null, answer: '请输入问题。', sources: [] };
     }
 
-    return withTraceAttrs(
-      {
-        userId: user?.userId,
-        sessionId,
-        tags: ['ai-chat', 'agentic-rag'],
-      },
-      () =>
-        withObservation('ai-chat', (update) =>
-          this.runChatTurn({
-            trimmed,
-            topK,
-            user,
-            sessionId,
-            mode,
-            persist: options?.persist !== false,
-            includeEval: Boolean(options?.includeEval),
-            update,
-          }),
-        ),
+    const persist = options?.persist !== false;
+    const usageCtx = persist ? { userId: user?.userId, sessionId } : {};
+
+    return runWithLlmUsageContext(usageCtx, () =>
+      withTraceAttrs(
+        {
+          userId: user?.userId,
+          sessionId,
+          tags: ['agentic-rag', ...(persist ? [] : ['eval'])],
+        },
+        () =>
+          withObservation('ai-chat', (update) =>
+            this.runChatTurn({
+              trimmed,
+              topK,
+              user,
+              sessionId,
+              mode,
+              persist,
+              includeEval: Boolean(options?.includeEval),
+              update,
+            }),
+          ),
+      ),
     );
   }
 
@@ -166,7 +165,7 @@ export class AiChatService {
       : Promise.resolve({ user: [] as string[], session: [] as string[] });
 
     // 图谱与知识库同一层：意图确定后再并行检索，不和 classify 抢跑。
-    const access = user ? accessFromUser(user) : undefined;
+    const access = user ? accessFromUser(user, 'retrieve') : undefined;
     const kbP = plan.allowRetrieve
       ? retrieveUntilRelevant({
           question: trimmed,
@@ -328,7 +327,10 @@ export class AiChatService {
 
     const memoryMsg = this.longMemory.buildSystemMessage(memHits);
     const compressedHistory = await compressedHistoryP;
-    const graphMsg = graphHit ? formatGraphSystemText(graphHit) : '';
+    const rawGraphMsg = graphHit ? formatGraphSystemText(graphHit) : '';
+    const graphMsg = rawGraphMsg
+      ? wrapUntrustedBlock('kg_context', rawGraphMsg)
+      : '';
     const parts: string[] = [];
     if (hits.length) parts.push(`知识库资料：\n${this.buildContext(hits)}`);
     if (web) parts.push(`联网结果：\n${this.buildWebContext(web)}`);
@@ -367,6 +369,10 @@ export class AiChatService {
         ? await this.persistTurn(user.userId, sessionId, trimmed, answer, sources)
         : null;
     if (persist && user && session) {
+      const usageCtx = getLlmUsageContext();
+      if (usageCtx && !usageCtx.sessionId) {
+        usageCtx.sessionId = session.id;
+      }
       await this.shortMemory.appendTurn(
         user.userId,
         session.id,
@@ -475,15 +481,12 @@ export class AiChatService {
   }
 
   private buildContext(hits: SearchHit[]): string {
-    return packHitContext(hits);
+    return packHitContext(hits, { format: formatGuardedKbHit });
   }
 
   private buildWebContext(web: WebSearchResult): string {
     if (web.error) return web.error;
-    if (!web.items.length) return '无结果。';
-    return web.items
-      .map((hit, i) => `${i + 1}. ${hit.title}\n${hit.url}\n${hit.snippet}`)
-      .join('\n\n');
+    return formatGuardedWebItems(web.items);
   }
 
   private buildSystemPrompt(
@@ -507,7 +510,9 @@ export class AiChatService {
     if (intent === 'chitchat' || intent === 'profile') {
       prompt += '可回应寒暄或个人偏好，不要编造制度。';
     }
-    prompt += '若资料不足以回答，明确说不知道。回答简洁，必要时列出条目。';
+    prompt +=
+      '若资料不足以回答，明确说不知道。回答简洁，必要时列出条目。' +
+      PROMPT_INJECTION_GUARD_RULE;
     return prompt;
   }
 }

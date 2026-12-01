@@ -5,6 +5,8 @@ import { DocumentImportDismiss1790000003000 } from './1790000003000-document-imp
 import { DocumentExperience1790000004000 } from './1790000004000-document-experience.js';
 import { ChatMemoryMirror1790000005000 } from './1790000005000-chat-memory-mirror.js';
 import { Observability1790000006000 } from './1790000006000-observability.js';
+import { LlmUsage1790000007000 } from './1790000007000-llm-usage.js';
+import { ReviewScope1790000008000 } from './1790000008000-review-scope.js';
 
 /**
  * 迁移清单：新增迁移必须在此登记（运行时与 CLI 共用同一份列表），
@@ -18,4 +20,6 @@ export const MIGRATIONS = [
   DocumentExperience1790000004000,
   ChatMemoryMirror1790000005000,
   Observability1790000006000,
+  LlmUsage1790000007000,
+  ReviewScope1790000008000,
 ];

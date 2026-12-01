@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   createUIMessageStream,
@@ -7,7 +7,8 @@ import {
   type UIMessageStreamWriter,
 } from 'ai';
 import { toUIMessageStream } from '@ai-sdk/langchain';
-import { ChatOpenAI } from '@langchain/openai';
+import type { ChatOpenAI } from '@langchain/openai';
+import { LlmFactory } from '../model/llm.factory.js';
 import { HumanMessage, type BaseMessage } from '@langchain/core/messages';
 import type { StructuredToolInterface } from '@langchain/core/tools';
 import {
@@ -20,6 +21,13 @@ import { z } from 'zod';
 import type { Response } from 'express';
 import { RetrievalService } from '../rag/retrieval.service.js';
 import { packHitContext } from './context-budget.js';
+import {
+  PROMPT_INJECTION_GUARD_RULE,
+  escapeUntrustedTagMarkers,
+  formatGuardedKbHit,
+  formatGuardedWebItems,
+  wrapUntrustedBlock,
+} from './prompt-guard.js';
 import type { SearchHit, SearchMode } from '../rag/types/rag.types.js';
 import { ChatSessionService } from './chat-session.service.js';
 import { ChatShortMemoryService } from './chat-short-memory.service.js';
@@ -32,6 +40,7 @@ import {
   ChatHistoryCompressor,
   HISTORY_SUMMARY_INSTRUCTION,
 } from './chat-history-compressor.service.js';
+import { runWithLlmUsageContext } from './llm-usage-context.js';
 import {
   retrieveAndGrade,
   type GradedRetrieve,
@@ -129,46 +138,25 @@ export class AiStreamService {
     private readonly queryRewrite: ChatQueryRewriteService,
     private readonly graph: GraphBuildService,
     private readonly compressor: ChatHistoryCompressor,
+    @Optional() llmFactory?: LlmFactory,
   ) {
-    const apiKey =
-      config.get<string>('LLM_API_KEY') ||
-      config.get<string>('EMBEDDING_API_KEY') ||
-      config.get<string>('OPENAI_API_KEY') ||
-      '';
-    const baseURL = config.get<string>(
-      'LLM_BASE_URL',
-      'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    );
-    const modelName = config.get<string>('LLM_MODEL', 'qwen3.8-flash');
     const enableThinking =
       config.get<string>('LLM_ENABLE_THINKING') !== 'false';
+    const streamUsage =
+      config.get<string>('LLM_STREAM_USAGE_ENABLED') === 'true';
+    const factory = llmFactory ?? new LlmFactory(config);
 
-    if (!apiKey) return;
-
-    this.llm = new ChatOpenAI({
-      apiKey,
-      model: modelName,
-      temperature: 0.2,
-      timeout: Number(config.get('AI_CHAT_TIMEOUT_MS', 60000)),
-      maxRetries: 0,
-      useResponsesApi: false,
-      streamUsage: false,
-      configuration: { baseURL },
-      modelKwargs: {
-        ...(enableThinking ? { enable_thinking: true } : {}),
-        parallel_tool_calls: true,
-      },
-    });
+    this.llm =
+      factory.createChat('chat', {
+        useResponsesApi: false,
+        streamUsage,
+        modelKwargs: {
+          ...(enableThinking ? { enable_thinking: true } : {}),
+          parallel_tool_calls: true,
+        },
+      }) ?? undefined;
     // 摘要用独立模型实例：关思考，结构化程度更稳
-    this.compactLlm = new ChatOpenAI({
-      apiKey,
-      model: modelName,
-      temperature: 0,
-      timeout: Number(config.get('AI_CHAT_TIMEOUT_MS', 60000)),
-      maxRetries: 0,
-      useResponsesApi: false,
-      configuration: { baseURL },
-    });
+    this.compactLlm = factory.createChat('compress') ?? undefined;
   }
 
   /**
@@ -332,7 +320,7 @@ export class AiStreamService {
                 hit = await graph.retrieveForChat(
                   keywords,
                   8,
-                  accessFromUser(user),
+                  accessFromUser(user, 'retrieve'),
                 );
               } catch (error) {
                 const message =
@@ -366,7 +354,7 @@ export class AiStreamService {
                 entities: hit.entities,
                 relations: hit.relations,
                 documents: hit.documents,
-                context: formatGraphContext(hit),
+                context: wrapUntrustedBlock('kg_context', formatGraphContext(hit)),
                 insufficient: !hit.entities.length && !hit.relations.length,
                 ...(hit.error ? { error: hit.error } : {}),
               };
@@ -407,7 +395,16 @@ export class AiStreamService {
                   n: web.items.length,
                 },
               });
-              return web;
+              return {
+                ...web,
+                items: web.items.map((item) => ({
+                  ...item,
+                  snippet: escapeUntrustedTagMarkers(item.snippet),
+                })),
+                context: web.error
+                  ? web.error
+                  : formatGuardedWebItems(web.items),
+              };
             }),
           {
             name: 'web_search',
@@ -570,104 +567,111 @@ export class AiStreamService {
           return;
         }
 
-        await withTraceAttrs(
-          {
-            userId: user.userId,
-            sessionId: dto.sessionId,
-            tags: ['agentic-rag'],
-          },
-          async () => {
-            const sessionId = dto.sessionId
-              ? dto.sessionId
-              : (
-                  await this.sessions.create(user.userId, {
-                    title: titleFromQuestion(question),
-                  })
-                ).id;
-            persistSessionId = sessionId;
-            writer.write({
-              type: 'data-session',
-              data: { sessionId },
-            });
-
-            const history = await this.loadWorkingHistory(user.userId, sessionId);
-
-            writer.write({
-              type: 'data-status',
-              data: { stage: 'intent', text: '正在识别意图…' },
-            });
-            // 记忆检索不依赖路由结果，先启动与意图分类重叠，减少首字延迟
-            const memHitsP = this.longMemory.search(
-              user.userId,
-              sessionId,
-              question,
-            );
-            // 路由在 Agent 之前完成：工具列表按 plan 挂载，前端立刻能画意图卡
-            const plan = await this.queryRewrite.classify(question, history);
-            writer.write({
-              type: 'data-intent',
-              data: {
-                intent: plan.intent,
-                label: plan.label,
-                query: plan.query,
-                graphQueries: plan.graphQueries,
-                allowRetrieve: plan.allowRetrieve,
-                allowGraph: plan.allowGraph,
-                allowWeb: plan.allowWeb,
-              },
-            });
-
-            const memHits = await memHitsP;
-
-            const agent = this.createTurnAgent(
-              user,
-              topK,
-              dto.mode,
-              persistSources,
-              writer,
-              plan,
-              question,
-            );
-            if (!agent) {
-              writer.write({
-                type: 'error',
-                errorText: '未配置 LLM Key，无法生成回答',
-              });
-              writer.write({ type: 'finish' });
-              return;
-            }
-
-            const memoryMsg = this.longMemory.buildSystemMessage(memHits);
-            const langfuseHandler = createLangfuseCallbackHandler({
+        const usageCtx = { userId: user.userId, sessionId: dto.sessionId };
+        await runWithLlmUsageContext(usageCtx, () =>
+          withTraceAttrs(
+            {
               userId: user.userId,
-              sessionId,
-              tags: ['agentic-rag', plan.intent],
-            });
-            const langchainStream = await agent.stream(
-              {
-                messages: [
-                  ...(memoryMsg ? [memoryMsg] : []),
-                  ...history,
-                  new HumanMessage(question),
-                ],
-              },
-              // messages：模型 token/思考；tools：retrieve / rewrite / graph / web_search
-              {
-                streamMode: ['messages', 'tools'],
-                ...(langfuseHandler ? { callbacks: [langfuseHandler] } : {}),
-              },
-            );
+              sessionId: dto.sessionId,
+              tags: ['agentic-rag'],
+            },
+            async () => {
+              const sessionId = dto.sessionId
+                ? dto.sessionId
+                : (
+                    await this.sessions.create(user.userId, {
+                      title: titleFromQuestion(question),
+                    })
+                  ).id;
+              persistSessionId = sessionId;
+              usageCtx.sessionId = sessionId;
+              writer.write({
+                type: 'data-session',
+                data: { sessionId },
+              });
 
-            writer.merge(
-              toUIMessageStream(mapReasoningStream(langchainStream) as never, {
-                sendStart: false,
-                sendFinish: false,
-                onError: (error) => {
-                  this.logger.warn(`LangChain 流失败：${error.message}`);
+              const history = await this.loadWorkingHistory(
+                user.userId,
+                sessionId,
+              );
+
+              writer.write({
+                type: 'data-status',
+                data: { stage: 'intent', text: '正在识别意图…' },
+              });
+              // 记忆检索不依赖路由结果，先启动与意图分类重叠，减少首字延迟
+              const memHitsP = this.longMemory.search(
+                user.userId,
+                sessionId,
+                question,
+              );
+              // 路由在 Agent 之前完成：工具列表按 plan 挂载，前端立刻能画意图卡
+              const plan = await this.queryRewrite.classify(question, history);
+              writer.write({
+                type: 'data-intent',
+                data: {
+                  intent: plan.intent,
+                  label: plan.label,
+                  query: plan.query,
+                  graphQueries: plan.graphQueries,
+                  allowRetrieve: plan.allowRetrieve,
+                  allowGraph: plan.allowGraph,
+                  allowWeb: plan.allowWeb,
                 },
-              }) as never,
-            );
-          },
+              });
+
+              const memHits = await memHitsP;
+
+              const agent = this.createTurnAgent(
+                user,
+                topK,
+                dto.mode,
+                persistSources,
+                writer,
+                plan,
+                question,
+              );
+              if (!agent) {
+                writer.write({
+                  type: 'error',
+                  errorText: '未配置 LLM Key，无法生成回答',
+                });
+                writer.write({ type: 'finish' });
+                return;
+              }
+
+              const memoryMsg = this.longMemory.buildSystemMessage(memHits);
+              const langfuseHandler = createLangfuseCallbackHandler({
+                userId: user.userId,
+                sessionId,
+                tags: ['agentic-rag', plan.intent],
+              });
+              const langchainStream = await agent.stream(
+                {
+                  messages: [
+                    ...(memoryMsg ? [memoryMsg] : []),
+                    ...history,
+                    new HumanMessage(question),
+                  ],
+                },
+                // messages：模型 token/思考；tools：retrieve / rewrite / graph / web_search
+                {
+                  streamMode: ['messages', 'tools'],
+                  ...(langfuseHandler ? { callbacks: [langfuseHandler] } : {}),
+                },
+              );
+
+              writer.merge(
+                toUIMessageStream(mapReasoningStream(langchainStream) as never, {
+                  sendStart: false,
+                  sendFinish: false,
+                  onError: (error) => {
+                    this.logger.warn(`LangChain 流失败：${error.message}`);
+                  },
+                }) as never,
+              );
+            },
+          ),
         );
       },
       onFinish: async ({ responseMessage }) => {
@@ -684,18 +688,19 @@ export class AiStreamService {
           ? persistSources.filter((s) => used.has(s.index))
           : [];
         if (!question || !persistSessionId) return;
+        const activeSessionId = persistSessionId;
         const finalAnswer = answer || '未能生成回答。';
         try {
           await this.sessions.appendTurn(
             user.userId,
-            persistSessionId,
+            activeSessionId,
             question,
             finalAnswer,
             sources,
           );
           await this.shortMemory.appendTurn(
             user.userId,
-            persistSessionId,
+            activeSessionId,
             question,
             finalAnswer,
           );
@@ -704,11 +709,15 @@ export class AiStreamService {
             `流式对话落库失败：${error instanceof Error ? error.message : String(error)}`,
           );
         }
-        void this.longMemory.rememberTurn(
-          user.userId,
-          persistSessionId,
-          question,
-          finalAnswer,
+        void runWithLlmUsageContext(
+          { userId: user.userId, sessionId: activeSessionId },
+          () =>
+            this.longMemory.rememberTurn(
+              user.userId,
+              activeSessionId,
+              question,
+              finalAnswer,
+            ),
         );
       },
       onError: (error) =>
@@ -794,7 +803,7 @@ export function systemForPlan(plan: ChatRoutePlan) {
   if (!plan.allowWeb) {
     prompt += '不要调用 web_search。';
   }
-  prompt += '资料不够就明确说不知道。';
+  prompt += '资料不够就明确说不知道。' + PROMPT_INJECTION_GUARD_RULE;
   return prompt;
 }
 
@@ -846,7 +855,10 @@ export function packRetrieveResult(
       chunkIndex: src.chunkIndex,
       totalChunks: src.totalChunks,
     })),
-    context: packHitContext(hits, { indexOffset: offset }),
+    context: packHitContext(hits, {
+      indexOffset: offset,
+      format: formatGuardedKbHit,
+    }),
     ...extra,
   };
 }
