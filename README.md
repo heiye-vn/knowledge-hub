@@ -24,22 +24,41 @@
 | 知识图谱 | LLM 结构化抽取实体关系、Neo4j 建图、实体检索、邻居查询、图谱全景可视化 |
 | 权限与组织 | JWT 双令牌、RBAC 权限码、团队组织架构；公开/团队/作者三级文档可见性 |
 | 账号体系 | 邮箱激活、密码重置、未激活账号清理、登出吊销 |
-| 异步任务 | BullMQ 批量重建索引与 KG 建图，支持重试、退避、任务状态查询 |
+| 异步任务 | BullMQ 处理文档导入、批量索引重建与知识图谱构建，支持重试、退避、任务状态查询 |
 
 ## 功能截图
 
-> 截图整理中，以下界面将陆续补充：
+以下截图均来自项目运行中的前端。文档管理、全文搜索和知识图谱使用浏览器临时加载的「版本发布」示例数据，未使用私有文档。
 
-| 界面 | 说明 | 预览 |
-| :--- | :--- | :--- |
-| 文档工作台 | 文档列表、上传与审核状态 | 待补充 |
-| 检索结果 | 混合检索结果与命中高亮 | 待补充 |
-| AI 问答 | 流式回答、检索过程与引用溯源 | 待补充 |
-| 知识图谱 | 实体关系与全景视图 | 待补充 |
+### 文档管理
 
-<!-- 截图就绪后，将图片放到 docs/assets/screenshots/ 下，替换为：
-![AI 问答](docs/assets/screenshots/chat.png)
--->
+左侧可上传文件、查看文档的发布状态和可见范围；右侧的导入记录显示哪些文件正在解析、哪些已经可以打开。
+
+![文档管理页：文档列表显示文件类型、状态和可见性，右侧列出导入进度](docs/assets/screenshots/documents.png)
+
+### 全文搜索
+
+搜索「发布」时，结果会高亮标题或正文中的匹配词。每条结果同时显示发布状态、可见范围和标签。
+
+![全文搜索页：「发布」在搜索结果的标题和正文片段中高亮显示](docs/assets/screenshots/search.png)
+
+### AI 智能问答
+
+在 AI 智能问答页输入问题后，可以选择「查原文」检索文档，也可以选择「发送」开始问答。
+
+![AI 智能问答首页，展示推荐问题、检索设置，以及「查原文」和「发送」入口](docs/assets/screenshots/ai-chat.png)
+
+### 知识图谱
+
+以《发布指南》为例，图中连线标注文档、知识实体与标签之间的关系。右侧汇总节点数量、实体类型和热门知识点。
+
+![知识图谱页：《发布指南》《版本发布检查清单》等文档与知识实体的关系图](docs/assets/screenshots/knowledge-graph.png)
+
+### 角色权限
+
+在审核员的权限树中可以看到，「文档列表」和「文档审核」已勾选，「创建文档」和「删除文档」未勾选。
+
+![角色权限页：审核员的文档中心权限树及各项勾选状态](docs/assets/screenshots/role-permissions.png)
 
 ## 架构
 
@@ -59,7 +78,7 @@ flowchart LR
 
 ### 核心链路
 
-1. **文档入库**：上传 → 多格式解析 → 原文件写对象存储 → PostgreSQL 单事务写入元数据与正文。
+1. **文档入库**：上传 → 原文件写入对象存储 → 后台队列解析 → PostgreSQL 单事务写入元数据与正文。
 2. **发布索引**：发布 → 分块 → Embedding → 写入 `kh_chunk`；同步更新 `kh_document` 搜索索引；KG 抽取任务进入 BullMQ。
 3. **检索召回**：可见性过滤 → kNN + BM25 双路召回 → 应用层 RRF 融合 → Rerank 精排 → 回查 PostgreSQL 过滤已失效文档。
 4. **问答生成**：查询改写 → 知识库检索 → Agent 生成 → SSE 流式返回 → 前端渲染引用卡片与原文定位。
@@ -72,7 +91,7 @@ flowchart LR
 | 后端 | NestJS 12、TypeScript、原生 ESM、TypeORM、Vitest、Oxlint |
 | 关系库 | PostgreSQL 16 + pgvector；`kh_document` 元数据 + `kh_document_content` 正文（1:1） |
 | 检索 | Elasticsearch 8.17、IK 中文分词、dense_vector、BM25、RRF、Rerank |
-| 异步 | Redis 7 + BullMQ（`rag.reindex`、`kg.graph` 两个队列） |
+| 异步 | Redis 7 + BullMQ（文档导入 `document.import`、索引重建 `rag.reindex`、图谱构建 `kg.graph`） |
 | 图谱 | Neo4j：Document → Chunk → Entity → RELATED_TO |
 | 对象存储 | 阿里云 OSS / 本地 RustFS（S3 兼容），统一 StorageDriver 接口 |
 | 大模型 | LangChain、OpenAI 兼容协议、Mem0 长期记忆 |
@@ -82,8 +101,8 @@ flowchart LR
 
 ### 环境要求
 
-- Node.js 20+（开发环境使用 24）
-- pnpm 10+
+- 推荐使用 Node.js 24.15.0 或更新的 24.x 版本
+- pnpm 10.7.0（与根目录 `package.json` 的 `packageManager` 一致）
 - Docker Desktop
 
 ### 启动步骤
@@ -98,7 +117,7 @@ cp apps/server/.env.example apps/server/.env
 # 3. 启动本地基础设施
 pnpm docker:up
 
-# 4. 执行数据库迁移（空库建表；已由 init 脚本初始化的库只登记基线，幂等）
+# 4. 执行所有待运行的数据库迁移（首次启动也需要执行）
 pnpm migration:run
 
 # 5. 启动后端（watch 模式）
@@ -116,11 +135,11 @@ pnpm dev:web
 | 后端 API | http://localhost:3000 |
 | 存活探针 | http://localhost:3000/health |
 | 就绪探针（PG / Redis / ES / Neo4j） | http://localhost:3000/health/ready |
-| pgAdmin | http://localhost:8088（admin@admin.com / admin） |
-| Kibana | http://localhost:5601 |
-| Neo4j Browser | http://localhost:7474（neo4j / 12345678） |
-| MailHog | http://localhost:8025 |
-| RustFS Console | http://localhost:9001（rustfsadmin / rustfsadmin） |
+| pgAdmin | <http://localhost:7588>（admin@admin.com / admin） |
+| Kibana | http://localhost:7561 |
+| Neo4j Browser | <http://localhost:7574>（neo4j / 12345678） |
+| MailHog | http://localhost:7585 |
+| RustFS Console | <http://localhost:7501>（rustfsadmin / rustfsadmin） |
 
 ### 配置说明
 
@@ -130,7 +149,7 @@ pnpm dev:web
 - 本地开发默认 `DOCUMENT_REQUIRE_APPROVAL=true`（需审核）与 `REQUIRE_EMAIL_VERIFICATION=false`（注册即启用），可按需调整。
 - PostgreSQL 初始化脚本只在空数据卷时执行；已有数据卷不会重复建表，调整表结构需使用迁移或重建开发库。
 - 表结构变更统一走 TypeORM migrations（`apps/server/src/database/migrations/`）。`init-scripts/postgresql/01-init.sql` 是本地空卷引导快照，已冻结，不再追加新表/新列。
-- `pnpm migration:run` 幂等：空库建表，已有库只登记基线；`DB_MIGRATIONS_RUN=true` 可在启动时自动补齐迁移（默认 false，建议部署前显式执行）。
+- `pnpm migration:run` 执行所有待运行的迁移。基线迁移在空库建表，在已由初始化脚本建表的库中只登记基线；两种情况都会继续执行后续迁移。`DB_MIGRATIONS_RUN=true` 可在启动时自动补齐迁移（默认 false，建议部署前显式执行）。
 - 健康检查：`GET /health` 只证明进程存活；`GET /health/ready` 探测 PostgreSQL / Redis / Elasticsearch / Neo4j，单次探测超时由 `HEALTH_CHECK_TIMEOUT_MS` 控制（默认 1500ms）。
 - 索引补偿：ES / Neo4j 写入失败进入 `kh_index_outbox`，Worker 每 `INDEX_OUTBOX_SCAN_INTERVAL_MS`（默认 60s）重试；`INDEX_OUTBOX_MAX_ATTEMPTS` 达到后置 `dead`。
 - 可见性巡检：默认每 30 分钟（`VISIBILITY_PATROL_INTERVAL_MS`）全量校正已发布文档的 ES / KG 可见性；可用 `VISIBILITY_PATROL_ENABLED=false` 关闭定时任务，管理员仍可手动触发。
