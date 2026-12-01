@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="design/brand/kbase-A-512.png" alt="Knowledge Hub 品牌标识" width="112" />
+  <img src="design/brand/kbase-mark.svg" alt="Knowledge Hub 品牌标识" width="96" />
 </p>
 
 <h1 align="center">Knowledge Hub 知识库与智能问答系统</h1>

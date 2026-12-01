@@ -5,6 +5,7 @@ import { LockOutlined, UserOutlined } from '@ant-design/icons'
 import { authApi } from '../api'
 import { ApiError } from '../api/client'
 import { setAuth } from '../auth'
+import { BrandLogo } from '../components/BrandLogo'
 
 const REMEMBER_KEY = 'kh.login.remembered-username'
 
@@ -122,12 +123,7 @@ export default function LoginPage() {
       <div className="kh-login-brand">
         <div className="kh-login-brand-copy">
           <div className="kh-login-logo">
-            <img
-              src="/brand/kbase-A-512.png"
-              alt="Knowledge Hub 品牌标识"
-              width={64}
-              height={64}
-            />
+            <BrandLogo size={64} />
             <span>Knowledge Hub</span>
           </div>
           <h1>企业智能知识库系统</h1>
