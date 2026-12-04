@@ -119,6 +119,34 @@ curl -s "localhost:3000/kg/neighbors?name=财务部"
 
 ---
 
+## 六、【实录】渐进式知识图谱重设计与降噪治理（2026-12-04）
+
+### 1. 源头去噪 + 展示分层双治理（实体减半、兜底关系占比下降 35.8%）
+
+- **现象**：旧版默认 `KG_MAX_ENTITIES=30` 且未过滤噪音碎片，实测两篇已发布制度文档产出 282 个实体与 374 条关系（其中 `RELATED_TO` 兜底占 46.8%），包含大量条款号（`第十六条`、`第六章 附则`）、带空格时长/日期（`10 个工作日`、`30 天`、`2026-01-01`）、版次词（`第一版`、`v1 正文`）与文档标题自指实体；同时 `GET /kg/overview` 全量平铺文档与实体导致单篇文档即成“毛球”。
+- **原因**：上游 Prompt 约束宽松、`apps/server/.env` 显式固定 `KG_MAX_ENTITIES=30` 覆盖代码默认值，且缺少后处理正则清洗与关系语义优先级排序。
+- **解法**：
+  - 在 `apps/server/src/kg/constants/kg-schema.ts` 新增 `isNoiseEntityName`（支持中文/阿拉伯数字与可选空格的条款、日期、时长、金额、版次及当前文档标题自指过滤），并收紧抽取 Prompt 引导具体语义关系；
+  - 在 `apps/server/src/kg/extraction.service.ts` 将默认单块上限下调至 12 实体 / 15 关系（同步更新 `.env.example` 与本地 `.env`），关系截断按「非 `RELATED_TO` 优先 + 权重降序」；
+  - 重构 `GET /kg/overview` 默认返回按 `docCount * 5 + relDegree * 3 + mentions` 排序的 Top-40 核心实体骨架，新增 `scope`（`all | public | team | mine`）、`categoryId`、`documentId`、`includeDocuments` 与 `neo4jAvailable`，并新增 `GET /kg/entity-detail`、`GET /kg/subgraph`、`GET /kg/coverage`、`POST /kg/sync-orphans`。
+- **验证**：清除 4 篇历史孤儿文档并重抽两篇已发布文档后，Neo4j 实测总实体从 `282` 降至 `128`（-54.6%），`RELATED_TO` 兜底关系从 `175/374`（46.8%）降至 `15/136`（11.0%），具体语义关系升至 89.0%。
+
+### 2. Neo4j 2026.08.1 聚合 `RETURN` 后的 `ORDER BY` 变量作用域报错
+
+- **现象**：`getOverview` 文档导航列表查询在真实 Neo4j 2026.08.1 上触发降级（`neo4jAvailable: false`），而纯单测 Mock 未暴露。
+- **原因**：Cypher 在含聚合函数（`count(DISTINCT c)`）的 `RETURN` 子句后执行 `ORDER BY d.updatedAt DESC` 时报错 `In a WITH/RETURN with DISTINCT or an aggregation, it is not possible to access variables declared before the WITH/RETURN: d`。
+- **解法**：将排序与条数截断前置到 `OPTIONAL MATCH` 之前的 `WITH d ORDER BY d.updatedAt DESC LIMIT $docLimit`，聚合后的 `RETURN` 仅按已投影别名 `ORDER BY updatedAt DESC` 排序。
+- **验证**：联调实测 `GET /kg/overview` 返回 `neo4jAvailable: true` 及完整核心骨架与文档列表。
+
+### 3. ECharts 6 `graph` 邻接高亮（`focus: 'adjacency'`）返回概览未复位
+
+- **现象**：点击热门实体触发 `dispatchAction({ type: 'highlight', dataIndex })` 后，再点击「返回概览」清空 `selectedNodeId`，仅调用不带 `dataIndex` 的 `dispatchAction({ type: 'downplay', seriesIndex: 0 })` 无法解除外围节点的淡化状态。
+- **原因**：ECharts 6 力导向图在 `emphasis.focus = 'adjacency'` 下需要显式传入原 `dataIndex` 的 `downplay` 或清理实例 emphasis 状态。
+- **解法**：在 `apps/web/src/components/ForceGraph.tsx` 中使用 `highlightedIdxRef` 记录上次高亮索引，返回概览时按精确 `dataIndex` 执行 `downplay` 并调用 `chart.clear()` 后重绘。
+- **验证**：在 `2560×1440`、`1920×1080`、`1440×900` 三档桌面视口下浏览器实测截图确认全图节点恢复满不透明度、三栏无溢出截断。
+
+---
+
 ## 已知局限与后续待办
 
 > 本节是**本模块**的局限清单；正式登记的待实施改进项在
