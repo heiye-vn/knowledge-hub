@@ -124,4 +124,88 @@ describe('ExtractionService.normalize', () => {
     });
     expect(result.entities.map((e) => e.name)).toEqual(['有效实体']);
   });
+
+  it('过滤纯条款号、章节标题、纯日期/时长/金额、元信息词与过泛词，并连带丢弃指向噪音的关系', () => {
+    const service = makeService();
+    const result = service.normalize({
+      entities: [
+        { name: '第十六条', type: 'POLICY' },
+        { name: '第 16 条', type: 'POLICY' },
+        { name: '第六章 附则', type: 'DOCUMENT' },
+        { name: '10个工作日', type: 'TIME' },
+        { name: '10 个工作日', type: 'TIME' },
+        { name: '30 天', type: 'TIME' },
+        { name: '3个工作日', type: 'TIME' },
+        { name: '2026年11月16日', type: 'TIME' },
+        { name: '每晚五百元', type: 'CONCEPT' },
+        { name: '提前三天', type: 'TIME' },
+        { name: '80%', type: 'CONCEPT' },
+        { name: '第一版', type: 'CONCEPT' },
+        { name: 'v1 正文', type: 'DOCUMENT' },
+        { name: '修订版本', type: 'DOCUMENT' },
+        { name: '结构化表格', type: 'RESOURCE' },
+        { name: '问答测试', type: 'CONCEPT' },
+        { name: '系统', type: 'PRODUCT' },
+        { name: '财务部', type: 'ORGANIZATION' },
+        { name: '差旅报销', type: 'PROCESS' },
+      ],
+      relations: [
+        { source: '财务部', target: '第十六条', relation: 'DEFINES', weight: 0.9 },
+        { source: '差旅报销', target: '10个工作日', relation: 'REQUIRES', weight: 0.8 },
+        { source: '财务部', target: '差旅报销', relation: 'RESPONSIBLE_FOR', weight: 0.9 },
+      ],
+    });
+    expect(result.entities.map((e) => e.name)).toEqual(['财务部', '差旅报销']);
+    expect(result.relations).toEqual([
+      {
+        source: '财务部',
+        target: '差旅报销',
+        relation: 'RESPONSIBLE_FOR',
+        weight: 0.9,
+      },
+    ]);
+  });
+
+  it('剔除与当前文档标题自指重复的实体，同时保留文中引用的外部文档', () => {
+    const service = makeService();
+    const result = service.normalize(
+      {
+        entities: [
+          { name: '考勤与休假管理制度', type: 'DOCUMENT' },
+          { name: '《考勤与休假管理制度》', type: 'DOCUMENT' },
+          { name: '02_考勤与休假管理制度', type: 'DOCUMENT' },
+          { name: '《员工手册》', type: 'DOCUMENT' },
+          { name: '年假', type: 'CONCEPT' },
+        ],
+        relations: [
+          { source: '《员工手册》', target: '年假', relation: 'DEFINES', weight: 0.85 },
+        ],
+      },
+      undefined,
+      '02_考勤与休假管理制度.md',
+    );
+    expect(result.entities.map((e) => e.name)).toEqual(['《员工手册》', '年假']);
+    expect(result.relations).toHaveLength(1);
+  });
+
+  it('关系数量超上限时优先保留具体语义关系而非兜底 RELATED_TO', () => {
+    const service = makeService({ KG_MAX_RELATIONS: '2' });
+    const result = service.normalize({
+      entities: [
+        { name: '财务部', type: 'ORGANIZATION' },
+        { name: '差旅报销', type: 'PROCESS' },
+        { name: '增值税专用发票', type: 'RESOURCE' },
+        { name: '直属主管', type: 'PERSON' },
+      ],
+      relations: [
+        { source: '财务部', target: '直属主管', relation: 'RELATED_TO', weight: 0.95 },
+        { source: '财务部', target: '差旅报销', relation: 'RESPONSIBLE_FOR', weight: 0.8 },
+        { source: '差旅报销', target: '增值税专用发票', relation: 'REQUIRES', weight: 0.7 },
+      ],
+    });
+    expect(result.relations.map((r) => r.relation)).toEqual([
+      'RESPONSIBLE_FOR',
+      'REQUIRES',
+    ]);
+  });
 });

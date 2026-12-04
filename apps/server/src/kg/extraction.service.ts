@@ -7,6 +7,7 @@ import { LlmFactory } from '../model/llm.factory.js';
 import {
   KgExtractionLlmOutput,
   buildExtractionSystemPrompt,
+  isNoiseEntityName,
   kgExtractionResultSchema,
   normalizeEntityType,
   normalizeRelationType,
@@ -69,11 +70,10 @@ export class ExtractionService {
     private readonly config: ConfigService,
     @Optional() llmFactory?: LlmFactory,
   ) {
-    // 实测（历史模型 qwen-plus，已弃用）单块产出 24–38 个实体 / 20+ 条关系
-    // （见 test/fixtures 实测），上限设 12 会大量触发截断。
-    // 默认取 30 与真实产出一个量级；换 qwen3.8-flash 后建议重新校准。
-    this.maxEntities = Number(config.get('KG_MAX_ENTITIES', 30));
-    this.maxRelations = Number(config.get('KG_MAX_RELATIONS', 30));
+    // 收紧默认单块上限：结合去噪过滤将单篇实体规模收敛至核心知识骨架，
+    // 防止单篇文档实体爆炸成“毛球”（支持通过 KG_MAX_ENTITIES / KG_MAX_RELATIONS 覆盖）。
+    this.maxEntities = Number(config.get('KG_MAX_ENTITIES', 12));
+    this.maxRelations = Number(config.get('KG_MAX_RELATIONS', 15));
     this.concurrency = Math.max(
       1,
       Number(config.get('KG_EXTRACT_CONCURRENCY', 3)),
@@ -130,7 +130,7 @@ export class ExtractionService {
       new SystemMessage(system),
       new HumanMessage(user),
     ]);
-    const result = this.normalize(parsed, knownEntities);
+    const result = this.normalize(parsed, knownEntities, documentTitle);
     this.logger.log(
       `KG 抽取完成：elapsed=${Date.now() - started}ms, chars=${content.length}, ` +
         `raw=${parsed.entities?.length ?? 0}实体/${parsed.relations?.length ?? 0}关系, ` +
@@ -208,29 +208,27 @@ export class ExtractionService {
   }
 
   /**
-   * 归一化 LLM 输出：截断数量、规范类型、丢弃挂空实体的关系。
+   * 归一化 LLM 输出：去噪过滤、截断数量、规范类型、丢弃挂空实体的关系。
    * 公开以便单测覆盖（无需真实 LLM）。
    */
   normalize(
     parsed: KgExtractionLlmOutput,
     knownEntities?: Set<string>,
+    documentTitle?: string,
   ): ExtractionResult {
-    // ① 先建**全量**实体池（不截断、按规范化 key 去重）
+    // ① 先过滤噪音实体并建**全量**实体池（不截断、按规范化 key 去重）
     // 【处理顺序要点】
-    // 若先按 KG_MAX_ENTITIES 截断再校验关系，引用「第 N 个之后实体」的关系会被整片误杀。
-    // 实测（历史模型 qwen-plus，已弃用）单块产出 24–40 个实体，
-    // 而默认上限曾为 12 —— 结果就是关系数归 0。
-    //
-    // 🔴 修第二个坑：**同形异码**。实测样本里出现过「全体员⼯」（⼯ = U+2F2F 兼容字符），
-    // 而关系里可能写成「员工」（工 = U+5DE5）。直接字符串比对会匹配不上、关系被丢弃。
-    // 这里用 NFKC 规范化 + 小写作为匹配 key，并把关系端点回填为实体的规范名。
+    // - 噪音实体（纯条款号、日期/时长字面量、元信息词、文档标题自指）先剔除，
+    //   指向它们的低价值关系随后在步骤②中自动丢弃；
+    // - 有效实体先完整入池，再校验关系，避免引用「第 N 个之后实体」的有效关系被误杀；
+    // - 用 NFKC 规范化 + 小写折叠同形异码（如「⼯」U+2F2F vs「工」U+5DE5），并回填规范名。
     const allEntities: ExtractionResult['entities'] = [];
     /** 规范化 key → 实体规范名 */
     const canonical = new Map<string, string>();
 
     for (const e of parsed.entities ?? []) {
       const name = (e.name ?? '').trim();
-      if (!name) continue;
+      if (!name || isNoiseEntityName(name, documentTitle)) continue;
       const key = entityKey(name);
       if (canonical.has(key)) continue; // 同形异码去重
       canonical.set(key, name);
@@ -240,30 +238,45 @@ export class ExtractionService {
         description: (e.description ?? '').trim(),
         aliases: (e.aliases ?? [])
           .map((a) => String(a).trim())
-          .filter(Boolean),
+          .filter((a) => Boolean(a) && !isNoiseEntityName(a, documentTitle)),
       });
     }
 
     if (knownEntities) {
       for (const name of knownEntities) {
+        if (isNoiseEntityName(name, documentTitle)) continue;
         const key = entityKey(name);
         if (!canonical.has(key)) canonical.set(key, name);
       }
     }
 
-    // ② 关系用全量池校验，不会因实体截断而丢；端点回填规范名，保证 Neo4j MATCH 得到
-    const relations: ExtractionResult['relations'] = [];
-    for (const r of (parsed.relations ?? []).slice(0, this.maxRelations)) {
+    // ② 关系用全量有效池校验，按「具体语义优先 + 权重降序」排序后截取上限，
+    //    避免泛化 RELATED_TO 挤占具体语义关系名额。
+    const candidateRelations: ExtractionResult['relations'] = [];
+    const seenRel = new Set<string>();
+    for (const r of parsed.relations ?? []) {
       const source = canonical.get(entityKey(r.source ?? ''));
       const target = canonical.get(entityKey(r.target ?? ''));
       if (!source || !target) continue;
-      relations.push({
+      const relation = normalizeRelationType(r.relation ?? r.type);
+      const dedupeKey = `${source}|${target}|${relation}`;
+      if (seenRel.has(dedupeKey)) continue;
+      seenRel.add(dedupeKey);
+      candidateRelations.push({
         source,
         target,
-        relation: normalizeRelationType(r.relation ?? r.type),
+        relation,
         weight: typeof r.weight === 'number' ? r.weight : 0.5,
       });
     }
+
+    candidateRelations.sort((a, b) => {
+      const aSpecific = a.relation === 'RELATED_TO' ? 0 : 1;
+      const bSpecific = b.relation === 'RELATED_TO' ? 0 : 1;
+      if (aSpecific !== bSpecific) return bSpecific - aSpecific;
+      return (b.weight ?? 0.5) - (a.weight ?? 0.5);
+    });
+    const relations = candidateRelations.slice(0, this.maxRelations);
 
     // ③ 实体写入上限仍生效，但被保留关系引用到的实体**必须补回来**，
     //    否则 Neo4j 侧 MATCH 不到节点，关系会静默写不进去。

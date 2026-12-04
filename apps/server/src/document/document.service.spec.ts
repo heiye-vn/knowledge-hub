@@ -125,10 +125,14 @@ function makeService(
   };
 
   const graphBuildService = {
+    isEnabled: () => true,
+    isAvailable: () => true,
     updateVisibility: async () => undefined,
+    updateDocumentMetadata: vi.fn(async () => true),
   };
 
   const kgBuildPublisher = {
+    isEnabled: () => opts.kgQueue !== false,
     isAvailable: () => opts.kgQueue !== false,
     enqueueBuildByDocIds: async () => 'kg-task-id',
     enqueueDeleteByDocIds: async () => 'kg-task-id',
@@ -891,11 +895,19 @@ describe('DocumentService.safeBackfillVisibility 存量可见性回填', () => {
 });
 
 describe('DocumentService 索引补偿 outbox', () => {
-  it('RAG 索引失败写入 outbox 并上抛', async () => {
-    const { service, ragOrchestrator, outbox } = makeService(makeDoc(Status.Draft));
+  it('RAG 索引失败写入 outbox、仍执行全文检索与 KG 入队，最后上抛原异常', async () => {
+    const {
+      service,
+      ragOrchestrator,
+      searchIndexService,
+      kgBuildPublisher,
+      outbox,
+    } = makeService(makeDoc(Status.Draft));
     vi.spyOn(ragOrchestrator, 'indexDocument').mockRejectedValue(
       new Error('es down'),
     );
+    const searchSpy = vi.spyOn(searchIndexService, 'indexDocument');
+    const kgSpy = vi.spyOn(kgBuildPublisher, 'enqueueBuildByDocIds');
 
     await expect(service.publish('1001')).rejects.toThrow('es down');
 
@@ -906,6 +918,8 @@ describe('DocumentService 索引补偿 outbox', () => {
         operation: 'upsert',
       }),
     );
+    expect(searchSpy).toHaveBeenCalledTimes(1);
+    expect(kgSpy).toHaveBeenCalledWith(['1001']);
   });
 
   it('文档搜索索引失败写入 outbox，但发布继续返回', async () => {
@@ -944,6 +958,54 @@ describe('DocumentService 索引补偿 outbox', () => {
         documentId: '1001',
         target: 'kg',
         operation: 'upsert',
+      }),
+    );
+  });
+
+  it('KG 队列配置开启但暂时不可用时写入 outbox 待补偿', async () => {
+    const { service, kgBuildPublisher, outbox } = makeService(
+      makeDoc(Status.Draft),
+    );
+    vi.spyOn(kgBuildPublisher, 'isEnabled').mockReturnValue(true);
+    vi.spyOn(kgBuildPublisher, 'isAvailable').mockReturnValue(false);
+
+    const result = await service.publish('1001');
+
+    expect(result).toMatchObject({ kgQueued: false });
+    expect(outbox.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentId: '1001',
+        target: 'kg',
+        operation: 'upsert',
+      }),
+    );
+  });
+
+  it('KG 元数据模式同步：节点存在时原地更新且不入队重抽，异常时写入 metadata outbox', async () => {
+    const { service, graphBuildService, kgBuildPublisher, outbox } = makeService(
+      makeDoc(Status.Published),
+    );
+    const enqueueSpy = vi.spyOn(kgBuildPublisher, 'enqueueBuildByDocIds');
+
+    await expect(
+      (service as unknown as { syncKgMetadata(doc: DocumentEntity): Promise<boolean> })
+        .syncKgMetadata(makeDoc(Status.Published)),
+    ).resolves.toBe(true);
+    expect(graphBuildService.updateDocumentMetadata).toHaveBeenCalledTimes(1);
+    expect(enqueueSpy).not.toHaveBeenCalled();
+
+    graphBuildService.updateDocumentMetadata.mockRejectedValueOnce(
+      new Error('neo4j timeout'),
+    );
+    await expect(
+      (service as unknown as { syncKgMetadata(doc: DocumentEntity): Promise<boolean> })
+        .syncKgMetadata(makeDoc(Status.Published)),
+    ).resolves.toBe(false);
+    expect(outbox.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentId: '1001',
+        target: 'kg',
+        operation: 'metadata',
       }),
     );
   });

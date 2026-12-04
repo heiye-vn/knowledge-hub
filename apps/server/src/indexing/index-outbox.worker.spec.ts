@@ -59,7 +59,10 @@ function makeWorker(tasks: IndexOutboxEntity[]) {
     updateVisibility: vi.fn(async () => 1),
   };
   const graph = {
+    isEnabled: vi.fn(() => true),
+    isAvailable: vi.fn(() => true),
     updateVisibility: vi.fn(async () => undefined),
+    updateDocumentMetadata: vi.fn(async () => true),
   };
   const kgPublisher = {
     enqueueBuildByDocIds: vi.fn(async () => 'job-1'),
@@ -115,6 +118,24 @@ describe('IndexOutboxWorker', () => {
     expect(graph.updateVisibility).toHaveBeenCalledWith('1001', expected);
   });
 
+  it('visibility：Neo4j 启用但不可用时仍刷新 ES，并将任务标为失败待重试', async () => {
+    const { worker, outbox, search, rag, graph } = makeWorker([
+      task({ target: 'visibility', operation: 'visibility' }),
+    ]);
+    graph.isEnabled.mockReturnValue(true);
+    graph.isAvailable.mockReturnValue(false);
+
+    const result = await worker.scanOnce();
+
+    const expected = { isPublic: true, teamId: 't1', authorId: 'u1' };
+    expect(search.updateVisibility).toHaveBeenCalledWith('1001', expected);
+    expect(rag.updateVisibility).toHaveBeenCalledWith('1001', expected);
+    expect(graph.updateVisibility).not.toHaveBeenCalled();
+    expect(outbox.markFailed).toHaveBeenCalledTimes(1);
+    expect(outbox.markSucceeded).not.toHaveBeenCalled();
+    expect(result).toEqual({ processed: 1, succeeded: 0, failed: 1 });
+  });
+
   it('KG 队列不可用（入队返回 null）时标记失败，留待重试', async () => {
     const { worker, outbox, kgPublisher } = makeWorker([
       task({ target: 'kg' }),
@@ -126,6 +147,32 @@ describe('IndexOutboxWorker', () => {
     expect(outbox.markFailed).toHaveBeenCalledTimes(1);
     expect(outbox.markSucceeded).not.toHaveBeenCalled();
     expect(result).toEqual({ processed: 1, succeeded: 0, failed: 1 });
+  });
+
+  it('kg metadata：文档节点存在时原地更新元数据，不重新入队抽取实体', async () => {
+    const { worker, outbox, graph, kgPublisher } = makeWorker([
+      task({ target: 'kg', operation: 'metadata' }),
+    ]);
+
+    const result = await worker.scanOnce();
+
+    expect(graph.updateDocumentMetadata).toHaveBeenCalledWith(pipelineDoc);
+    expect(kgPublisher.enqueueBuildByDocIds).not.toHaveBeenCalled();
+    expect(outbox.markSucceeded).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ processed: 1, succeeded: 1, failed: 0 });
+  });
+
+  it('kg metadata：Neo4j 中节点不存在时回退入队建图', async () => {
+    const { worker, outbox, graph, kgPublisher } = makeWorker([
+      task({ target: 'kg', operation: 'metadata' }),
+    ]);
+    graph.updateDocumentMetadata.mockResolvedValue(false);
+
+    const result = await worker.scanOnce();
+
+    expect(kgPublisher.enqueueBuildByDocIds).toHaveBeenCalledWith(['1001']);
+    expect(outbox.markSucceeded).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ processed: 1, succeeded: 1, failed: 0 });
   });
 
   it('单个任务失败不阻断后续任务', async () => {

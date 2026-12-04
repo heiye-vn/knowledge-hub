@@ -12,11 +12,14 @@ import { IsArray, IsOptional, IsString } from 'class-validator';
 import { GraphBuildService } from './graph-build.service.js';
 import { KgBuildPublisher } from './kg-build.publisher.js';
 import {
+  GraphCoverageDto,
   GraphEntitiesDto,
+  GraphEntityDetailDto,
   GraphNeighborsDto,
   GraphOverviewDto,
   GraphQueryDto,
   GraphSearchDto,
+  GraphSubgraphDto,
 } from './dto/graph-query.dto.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { RoleCode } from '../common/constants/roles.js';
@@ -90,17 +93,95 @@ export class KgController {
     return { id, deleted: true };
   }
 
-  /** 全景图谱数据（feat-v12）：文档/实体/标签多维拓扑与统计，供前端力导向图呈现 */
+  /** 管理员清理 Neo4j 孤儿节点（对照 PostgreSQL 清除已删除/非已发布文档残留及悬空实体） */
+  @Post('sync-orphans')
+  @Roles(RoleCode.ADMIN)
+  async syncOrphans() {
+    if (!this.graphBuildService.isAvailable()) {
+      throw new ServiceUnavailableException(
+        'Neo4j 不可用（检查 NEO4J_ENABLED 与容器状态）',
+      );
+    }
+    return this.graphBuildService.syncOrphans();
+  }
+
+  /** 全景图谱数据：默认返回核心实体关系骨架，支持范围切片、单篇钻取与文档图层开关 */
   @Get('overview')
   @RequirePermission('search')
   async overview(@Query() dto: GraphOverviewDto, @CurrentUser() user: AuthUser) {
-    return this.graphBuildService.getOverview({
-      keyword: dto.keyword,
-      entityType: dto.entityType,
-      from: dto.from,
-      to: dto.to,
-      docLimit: dto.docLimit,
-    }, accessFromUser(user, 'retrieve'));
+    return this.graphBuildService.getOverview(
+      {
+        scope: dto.scope,
+        categoryId: dto.categoryId,
+        documentId: dto.documentId,
+        keyword: dto.keyword,
+        entityType: dto.entityType,
+        from: dto.from,
+        to: dto.to,
+        includeDocuments: dto.includeDocuments,
+        entityLimit: dto.entityLimit,
+        docLimit: dto.docLimit,
+      },
+      accessFromUser(user, 'retrieve'),
+    );
+  }
+
+  /** 实体详情与原文溯源：返回实体元数据、关联关系及经 retrieve 权限过滤的来源文档与分块片段 */
+  @Get('entity-detail')
+  @RequirePermission('search')
+  async entityDetail(
+    @Query() dto: GraphEntityDetailDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.graphBuildService.getEntityDetail(
+      {
+        name: dto.name,
+        scope: dto.scope,
+        categoryId: dto.categoryId,
+        documentId: dto.documentId,
+        chunkLimit: dto.chunkLimit,
+        relationLimit: dto.relationLimit,
+      },
+      accessFromUser(user, 'retrieve'),
+    );
+  }
+
+  /** 实体 1~2 跳邻居子图展开：供前端画布按需展开与子图聚焦 */
+  @Get('subgraph')
+  @RequirePermission('search')
+  async subgraph(
+    @Query() dto: GraphSubgraphDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.graphBuildService.expandEntitySubgraph(
+      {
+        name: dto.name,
+        hops: dto.hops,
+        limit: dto.limit,
+        scope: dto.scope,
+        categoryId: dto.categoryId,
+        documentId: dto.documentId,
+      },
+      accessFromUser(user, 'retrieve'),
+    );
+  }
+
+  /** 入图覆盖率：统计当前用户权限与视图切片下「已入图 / 已发布」文档比例（管理员附带孤儿计数） */
+  @Get('coverage')
+  @RequirePermission('search')
+  async coverage(
+    @Query() dto: GraphCoverageDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const isAdmin = Boolean(user.roles?.includes(RoleCode.ADMIN));
+    return this.graphBuildService.getCoverage(
+      {
+        scope: dto.scope,
+        categoryId: dto.categoryId,
+      },
+      accessFromUser(user, 'retrieve'),
+      isAdmin,
+    );
   }
 
   /** 图规模统计：文档 / 块 / 实体 / 关系 数量 */

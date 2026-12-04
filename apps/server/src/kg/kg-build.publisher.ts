@@ -92,6 +92,10 @@ export class KgBuildPublisher implements OnModuleInit, OnModuleDestroy {
     await this.queue?.close();
   }
 
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
   isAvailable(): boolean {
     return this.queue !== null;
   }

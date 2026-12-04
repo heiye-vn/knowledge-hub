@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager } from 'typeorm';
@@ -17,6 +17,7 @@ import {
 import type { KgBuildMessage } from '../mq/messages/pipeline.messages.js';
 import { describeError, logThrottled, waitUntilReady } from '../mq/mq-error.util.js';
 import { GraphBuildService } from './graph-build.service.js';
+import { KgBuildPublisher } from './kg-build.publisher.js';
 
 /**
  * KG 建图任务的「消费者」（BullMQ Worker）
@@ -39,6 +40,9 @@ export class KgBuildWorker implements OnModuleInit, OnModuleDestroy {
     /** Postgres 实体管理器：按 ID 加载文档元数据与正文（kh_document / kh_document_content） */
     @InjectEntityManager()
     private readonly em: EntityManager,
+    /** 用于将 BUILD_ALL / 多文档任务拆分为单篇子任务，实现单篇失败隔离 */
+    @Optional()
+    private readonly kgBuildPublisher?: KgBuildPublisher,
   ) {
     this.enabled = this.config.get<string>('REDIS_ENABLED', 'true') !== 'false';
   }
@@ -108,48 +112,80 @@ export class KgBuildWorker implements OnModuleInit, OnModuleDestroy {
     await this.worker?.close();
   }
 
-  private async handle(job: Job<KgBuildMessage>): Promise<void> {
+  private async handle(job: Job<KgBuildMessage>): Promise<unknown> {
     return this.processMessage(job.data ?? ({} as KgBuildMessage));
   }
 
   /** 与 BullMQ 的 Job 对象解耦，便于单测；抛错即触发重试 */
-  async processMessage(data: KgBuildMessage): Promise<void> {
+  async processMessage(data: KgBuildMessage): Promise<unknown> {
     const { taskId, type, documentIds } = data;
 
     if (type === 'DELETE_BY_DOC_IDS') {
       if (!documentIds?.length) {
         this.logger.warn(`忽略空的 KG 删除消息：taskId=${taskId}`);
-        return;
+        return undefined;
       }
-      for (const id of documentIds) {
+      for (const id of [...new Set(documentIds)]) {
         await this.graphBuildService.deleteForDocument(id);
       }
-      return;
+      return undefined;
     }
 
     if (type === 'BUILD_BY_DOC_IDS') {
-      if (!documentIds?.length) {
+      const uniqueIds = [...new Set((documentIds ?? []).filter(Boolean))];
+      if (!uniqueIds.length) {
         this.logger.warn(`忽略空的 KG 建图消息：taskId=${taskId}`);
-        return;
+        return undefined;
+      }
+      // 多篇任务拆分为单篇子任务，防止单篇失败导致整批成功文档重复重跑
+      if (uniqueIds.length > 1 && this.kgBuildPublisher?.isAvailable()) {
+        return this.fanOutSingleDocJobs(taskId, uniqueIds);
       }
       await this.buildAndReport(
         taskId,
-        await this.loadDocumentsByIds(documentIds),
+        await this.loadDocumentsByIds(uniqueIds),
       );
-      return;
+      return undefined;
     }
 
     if (type === 'BUILD_ALL') {
+      if (this.kgBuildPublisher?.isAvailable()) {
+        const ids = await this.loadAllPublishedDocumentIds();
+        if (!ids.length) {
+          this.logger.warn(`KG 全量任务无已发布文档：taskId=${taskId}`);
+          return { dispatched: 0, taskIds: [] };
+        }
+        return this.fanOutSingleDocJobs(taskId, ids);
+      }
       await this.buildAndReport(
         taskId,
         await this.loadAllPublishedDocuments(),
       );
-      return;
+      return undefined;
     }
 
     this.logger.warn(
       `忽略未支持的 KG 消息：taskId=${taskId}, type=${String(type)}`,
     );
+    return undefined;
+  }
+
+  /** 将多文档 / 全量任务拆为单篇 BUILD_BY_DOC_IDS 子任务，隔离单篇失败并降低内存占用 */
+  private async fanOutSingleDocJobs(
+    parentTaskId: string,
+    documentIds: string[],
+  ): Promise<{ dispatched: number; taskIds: string[] }> {
+    const taskIds: string[] = [];
+    for (const id of documentIds) {
+      const childTaskId = await this.kgBuildPublisher!.enqueueBuildByDocIds([id]);
+      if (childTaskId) {
+        taskIds.push(childTaskId);
+      }
+    }
+    this.logger.log(
+      `[KG] 批量建图已拆分为单篇子任务：parentTaskId=${parentTaskId}, dispatched=${taskIds.length}/${documentIds.length}`,
+    );
+    return { dispatched: taskIds.length, taskIds };
   }
 
   private async buildAndReport(
@@ -189,9 +225,23 @@ export class KgBuildWorker implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(`KG 跳过：文档不存在或已删除 documentId=${id}`);
         continue;
       }
+      if (doc.status !== DocumentStatus.Published) {
+        this.logger.warn(
+          `KG 跳过：文档非已发布状态 documentId=${id}, status=${doc.status}`,
+        );
+        continue;
+      }
       result.push(await this.toPipelineDocument(doc));
     }
     return result;
+  }
+
+  private async loadAllPublishedDocumentIds(): Promise<string[]> {
+    const rows = await this.em.find(DocumentEntity, {
+      where: { deleted: false, status: DocumentStatus.Published },
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 
   private async loadAllPublishedDocuments(): Promise<PipelineDocument[]> {

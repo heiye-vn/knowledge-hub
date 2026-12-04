@@ -166,6 +166,21 @@ export class IndexOutboxWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   private async requeueKg(task: IndexOutboxEntity): Promise<void> {
+    if (task.operation === 'metadata') {
+      if (!this.graph.isAvailable()) {
+        throw new Error('Neo4j 不可用，留待下次重试');
+      }
+      const doc = await this.loadDocument(task.documentId);
+      const updated = await this.graph.updateDocumentMetadata(doc);
+      if (updated) return;
+      const jobId = await this.kgPublisher.enqueueBuildByDocIds([
+        task.documentId,
+      ]);
+      if (jobId == null) {
+        throw new Error('KG 队列不可用，留待下次重试');
+      }
+      return;
+    }
     const jobId =
       task.operation === 'delete'
         ? await this.kgPublisher.enqueueDeleteByDocIds([task.documentId])
@@ -182,11 +197,22 @@ export class IndexOutboxWorker implements OnModuleInit, OnModuleDestroy {
       teamId: doc.teamId ?? null,
       authorId: doc.authorId ?? null,
     };
-    await Promise.all([
+    const graphEnabled = this.graph.isEnabled?.() ?? false;
+    const graphAvailable = this.graph.isAvailable();
+
+    const tasks: Array<Promise<unknown>> = [
       this.search.updateVisibility(doc.id, vis),
       this.rag.updateVisibility(doc.id, vis),
-      this.graph.updateVisibility(doc.id, vis),
-    ]);
+    ];
+    if (graphAvailable) {
+      tasks.push(this.graph.updateVisibility(doc.id, vis));
+    }
+    await Promise.all(tasks);
+
+    // Neo4j 已启用但当前不可用时不能把可见性补偿误标为成功，保留重试状态直到图库恢复
+    if (graphEnabled && !graphAvailable) {
+      throw new Error('Neo4j 不可用，留待下次重试');
+    }
   }
 
   private async loadDocument(documentId: string) {

@@ -125,4 +125,76 @@ describe('KgBuildWorker.processMessage', () => {
     ).resolves.toBeUndefined();
     expect(buildBatch).not.toHaveBeenCalled();
   });
+
+  it('BUILD_ALL：队列可用时按已发布 ID 拆分为单篇子任务，不一次性加载全库正文', async () => {
+    const buildBatch = vi.fn();
+    const enqueueBuildByDocIds = vi.fn(
+      async (ids: string[]) => `child-${ids[0]}`,
+    );
+    const em = {
+      find: vi.fn(async () => [{ id: '101' }, { id: '102' }]),
+      findOne: vi.fn(async () => null),
+    };
+    const worker = new KgBuildWorker(
+      fakeConfig(),
+      { isAvailable: () => true, buildBatch, deleteForDocument: vi.fn() } as never,
+      em as never,
+      { isAvailable: () => true, enqueueBuildByDocIds } as never,
+    );
+
+    const result = await worker.processMessage(
+      msg({ type: 'BUILD_ALL', documentIds: undefined }),
+    );
+
+    expect(result).toEqual({
+      dispatched: 2,
+      taskIds: ['child-101', 'child-102'],
+    });
+    expect(enqueueBuildByDocIds).toHaveBeenNthCalledWith(1, ['101']);
+    expect(enqueueBuildByDocIds).toHaveBeenNthCalledWith(2, ['102']);
+    expect(buildBatch).not.toHaveBeenCalled();
+    expect(em.findOne).not.toHaveBeenCalled();
+  });
+
+  it('BUILD_BY_DOC_IDS：多文档去重后拆分为单篇子任务隔离失败', async () => {
+    const buildBatch = vi.fn();
+    const enqueueBuildByDocIds = vi.fn(
+      async (ids: string[]) => `child-${ids[0]}`,
+    );
+    const worker = new KgBuildWorker(
+      fakeConfig(),
+      { isAvailable: () => true, buildBatch, deleteForDocument: vi.fn() } as never,
+      { find: vi.fn(), findOne: vi.fn() } as never,
+      { isAvailable: () => true, enqueueBuildByDocIds } as never,
+    );
+
+    const result = await worker.processMessage(
+      msg({ documentIds: ['d1', 'd2', 'd1'] }),
+    );
+
+    expect(result).toEqual({
+      dispatched: 2,
+      taskIds: ['child-d1', 'child-d2'],
+    });
+    expect(enqueueBuildByDocIds).toHaveBeenCalledTimes(2);
+    expect(buildBatch).not.toHaveBeenCalled();
+  });
+
+  it('单篇消费时跳过已下架 / 草稿 / 归档的非发布态文档', async () => {
+    const buildBatch = vi.fn();
+    const em = {
+      findOne: vi.fn(async () => ({ id: '101', title: '草稿', status: 0 })),
+      find: vi.fn(async () => []),
+    };
+    const worker = new KgBuildWorker(
+      fakeConfig(),
+      { isAvailable: () => true, buildBatch, deleteForDocument: vi.fn() } as never,
+      em as never,
+      { isAvailable: () => true, enqueueBuildByDocIds: vi.fn() } as never,
+    );
+
+    await worker.processMessage(msg({ documentIds: ['101'] }));
+
+    expect(buildBatch).not.toHaveBeenCalled();
+  });
 });

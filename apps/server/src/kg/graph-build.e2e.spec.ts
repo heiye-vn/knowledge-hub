@@ -138,10 +138,14 @@ describe.skipIf(!neo4jUp)('GraphBuildService 集成（需要 Neo4j + LLM Key）'
       const edges = await service.listEdges(100);
       expect(Array.isArray(edges)).toBe(true);
 
-      // 全景查询与对话检索共用关系可见性片段，这里确认 Cypher 可执行
+      // 全景查询默认返回核心实体骨架；开启 includeDocuments=true 后叠加文档节点
       const overview = await service.getOverview({});
-      expect(overview.nodes.some((node) => node.kind === 'document')).toBe(true);
+      expect(overview.neo4jAvailable).toBe(true);
+      expect(overview.documents.length).toBeGreaterThan(0);
       expect(overview.stats.documentCount).toBeGreaterThan(0);
+
+      const overviewWithDocs = await service.getOverview({ includeDocuments: true });
+      expect(overviewWithDocs.nodes.some((node) => node.kind === 'document')).toBe(true);
     },
   );
 

@@ -964,7 +964,9 @@ export class DocumentService implements OnModuleInit {
       oldStatus === DocumentStatus.Published &&
       !this.reviewService.isRequireApproval()
     ) {
-      await this.buildIndexes(saved, finalContent);
+      await this.buildIndexes(saved, finalContent, {
+        kgMode: newContent !== undefined ? 'full' : 'metadata',
+      });
     } else if (oldStatus === DocumentStatus.Published && visibilityChanged) {
       try {
         await this.syncVisibility(saved);
@@ -1547,26 +1549,28 @@ export class DocumentService implements OnModuleInit {
   private async buildIndexes(
     doc: DocumentEntity,
     content: string,
+    options?: { kgMode?: 'full' | 'metadata' },
   ): Promise<IndexBuildResult> {
     const pipelineDoc = this.toPipelineDocument(doc, content);
 
     let chunks = 0;
     let indexed = false;
+    let ragError: unknown = null;
     if (this.ragOrchestrator.isAvailable()) {
       try {
         const result = await this.ragOrchestrator.indexDocument(pipelineDoc);
         chunks = result.chunks;
         indexed = true;
       } catch (error) {
-        // RAG 索引是发布主链路，失败仍上抛（调用方需要知道发布未完成索引），
-        // 同时落 outbox：客户端不重试时后台也会补
+        // RAG 索引是发布主链路，先落 outbox 留待后台补齐，但不阻断全文检索与 KG 建图入队，
+        // 旁路完成后再上抛给调用方。
         await this.indexOutbox.record({
           documentId: doc.id,
           target: 'rag',
           operation: 'upsert',
           error,
         });
-        throw error;
+        ragError = error;
       }
     } else {
       this.logger.warn(
@@ -1577,14 +1581,21 @@ export class DocumentService implements OnModuleInit {
     const searchIndexed = await this.indexForSearch(pipelineDoc);
 
     // KG 建图走异步队列：单块 LLM 抽取实测 19~57s（见 kg/extraction-e2e.spec.ts），
-    // 同步会撞网关超时。队列不可用只降级，不阻断发布。
-    const kgTaskId = await this.safeEnqueueKgBuild(doc.id);
+    // 同步会撞网关超时；仅改非正文元数据时原地刷 Neo4j 文档节点，避免重复抽取实体。
+    const kgQueued =
+      options?.kgMode === 'metadata'
+        ? await this.syncKgMetadata(doc)
+        : (await this.safeEnqueueKgBuild(doc.id)) != null;
+
+    if (ragError) {
+      throw ragError;
+    }
 
     return {
       indexed,
       chunks,
       searchIndexed,
-      kgQueued: kgTaskId != null,
+      kgQueued,
     };
   }
 
@@ -1646,17 +1657,77 @@ export class DocumentService implements OnModuleInit {
           error: err,
         });
       }
+    } else if (this.kgBuildPublisher.isEnabled?.() === true) {
+      this.logger.warn(
+        `KG 清理队列暂不可用（已写入 outbox 待重试）：documentId=${id}`,
+      );
+      await this.indexOutbox.record({
+        documentId: id,
+        target: 'kg',
+        operation: 'delete',
+        error: new Error('KG 建图队列不可用'),
+      });
     }
 
     return { vectorsCleaned, searchCleaned, kgDeleteQueued };
   }
 
-  /** 投递 KG 建图任务；失败只记日志（建图是派生数据，可用 POST /kg/build 补偿） */
+  /**
+   * 仅变更非正文元数据（标题 / 摘要 / 标签 / 分类）时原地更新 Neo4j 文档节点，
+   * 避免重新触发全篇 LLM 实体抽取；节点不存在时回退入队建图，异常写入 outbox。
+   */
+  private async syncKgMetadata(doc: DocumentEntity): Promise<boolean> {
+    if (!this.graphBuildService.isAvailable?.()) {
+      if (this.graphBuildService.isEnabled?.() === true) {
+        this.logger.warn(
+          `Neo4j 不可用，KG 元数据同步写入 outbox 待重试：documentId=${doc.id}`,
+        );
+        await this.indexOutbox.record({
+          documentId: doc.id,
+          target: 'kg',
+          operation: 'metadata',
+          error: new Error('Neo4j 不可用'),
+        });
+      }
+      return false;
+    }
+    try {
+      const updated = await this.graphBuildService.updateDocumentMetadata(doc);
+      if (updated) return true;
+      return (await this.safeEnqueueKgBuild(doc.id)) != null;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(
+        `KG 元数据原地更新失败（已写入 outbox 待重试）：documentId=${doc.id}, ${message}`,
+      );
+      await this.indexOutbox.record({
+        documentId: doc.id,
+        target: 'kg',
+        operation: 'metadata',
+        error: err,
+      });
+      return false;
+    }
+  }
+
+  /** 投递 KG 建图任务；Redis 配置启用但暂不可用或入队抛错时落 outbox 待补偿 */
   private async safeEnqueueKgBuild(id: string): Promise<string | null> {
     if (!this.kgBuildPublisher.isAvailable()) {
-      this.logger.warn(
-        `KG 建图队列不可用，已发布但未排队建图：documentId=${id}（可稍后 POST /kg/build 补偿）`,
-      );
+      if (this.kgBuildPublisher.isEnabled?.() === true) {
+        this.logger.warn(
+          `KG 建图队列暂不可用（已写入 outbox 待重试）：documentId=${id}`,
+        );
+        await this.indexOutbox.record({
+          documentId: id,
+          target: 'kg',
+          operation: 'upsert',
+          error: new Error('KG 建图队列不可用'),
+        });
+      } else {
+        this.logger.warn(
+          `KG 建图队列不可用，已发布但未排队建图：documentId=${id}（可稍后 POST /kg/build 补偿）`,
+        );
+      }
       return null;
     }
     try {

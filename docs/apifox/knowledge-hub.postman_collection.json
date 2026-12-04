@@ -1478,12 +1478,12 @@
           "description": "\n【可见性过滤（feat-v15/v18）】关系严格沿 sourceChunkIds 回查来源块所属文档；无来源块的存量边不会返回，需全量重建图谱补齐。"
         },
         {
-          "name": "全景图谱数据（feat-v12）",
+          "name": "全景图谱数据（核心骨架与视图切片）",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/kg/overview?keyword=&entityType=&from=&to=&docLimit=24",
+              "raw": "{{baseUrl}}/kg/overview?scope=all&includeDocuments=false&entityLimit=40&docLimit=50",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1493,39 +1493,218 @@
               ],
               "query": [
                 {
+                  "key": "scope",
+                  "value": "all",
+                  "description": "视图范围切片：all（全部可见）| public（公开知识库）| team（团队空间）| mine（我的文档），默认 all"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "description": "分类 ID 过滤",
+                  "disabled": true
+                },
+                {
+                  "key": "documentId",
+                  "value": "{{docId}}",
+                  "description": "单篇文档聚焦下钻（仅返回该文档的核心子图与 focusedDocument 摘要）",
+                  "disabled": true
+                },
+                {
                   "key": "keyword",
                   "value": "",
-                  "description": "关键词过滤（匹配文档标题/摘要/标签/实体名）",
+                  "description": "关键词过滤（匹配文档标题/摘要/标签或实体名/描述/别名）",
                   "disabled": true
                 },
                 {
                   "key": "entityType",
                   "value": "",
-                  "description": "实体类型过滤",
+                  "description": "实体类型过滤（PERSON/ORGANIZATION/CONCEPT/DOCUMENT/PROCESS/PRODUCT/LOCATION/TIME/POLICY/RESOURCE）",
                   "disabled": true
                 },
                 {
                   "key": "from",
                   "value": "",
-                  "description": "文档更新时间下界（ISO 字符串）",
+                  "description": "文档更新时间下界（ISO 8601 字符串）",
                   "disabled": true
                 },
                 {
                   "key": "to",
                   "value": "",
-                  "description": "文档更新时间上界（ISO 字符串）",
+                  "description": "文档更新时间上界（ISO 8601 字符串）",
                   "disabled": true
                 },
                 {
+                  "key": "includeDocuments",
+                  "value": "false",
+                  "description": "是否在画布叠加文档节点与提及边（默认 false，仅展示核心实体关系骨架）"
+                },
+                {
+                  "key": "entityLimit",
+                  "value": "40",
+                  "description": "首屏核心实体预算上限（5~120，默认 40）"
+                },
+                {
                   "key": "docLimit",
-                  "value": "24",
-                  "description": "主视图文档条数上限（1~80）"
+                  "value": "50",
+                  "description": "左侧导航栏与文档图层的文档条数上限（1~100，默认 50）"
                 }
               ]
             },
-            "description": "全景图谱多维数据：文档节点、实体节点、标签节点及关联边拓扑，附带全库统计、热门实体、最新文档列表。\n供前端力导向图可视化直接渲染。"
-          },
-          "description": "\n【可见性过滤（feat-v15）】结果仅包含 自己写的 ∪ 已发布公开 ∪ 已发布且所在团队 的文档；管理员/审核员不限。检索侧在召回前过滤，不影响相关度打分。"
+            "description": "渐进式知识图谱全景主接口：按跨文档频次、关系度数与提及次数综合排序返回核心实体骨架，并带出当前切片统计、实体类型分布、热门 TOP 5、左侧文档导航列表与 neo4jAvailable 降级标记。\n\n权限严格遵守 retrieve 零越权底线（管理员也不越权返回他人私有文档）。"
+          }
+        },
+        {
+          "name": "实体详情与原文溯源",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kg/entity-detail?name=财务部&scope=all&chunkLimit=8&relationLimit=30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "kg",
+                "entity-detail"
+              ],
+              "query": [
+                {
+                  "key": "name",
+                  "value": "财务部",
+                  "description": "实体精确名称（必填）"
+                },
+                {
+                  "key": "scope",
+                  "value": "all",
+                  "description": "视图范围切片：all | public | team | mine，默认 all"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "description": "分类 ID 过滤",
+                  "disabled": true
+                },
+                {
+                  "key": "documentId",
+                  "value": "{{docId}}",
+                  "description": "单篇聚焦文档 ID",
+                  "disabled": true
+                },
+                {
+                  "key": "chunkLimit",
+                  "value": "8",
+                  "description": "返回命中的原文分块上限（1~30，默认 8）"
+                },
+                {
+                  "key": "relationLimit",
+                  "value": "30",
+                  "description": "返回关联关系条数上限（1~100，默认 30）"
+                }
+              ]
+            },
+            "description": "查询单个实体的完整详情、别名、语义关联关系及经 retrieve 权限过滤后的来源文档与命中原文分块（DocumentChunk）。\n若当前用户在指定范围内无权访问提及该实体的任何文档，entity 返回 null。"
+          }
+        },
+        {
+          "name": "实体 1~2 跳邻居子图展开",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kg/subgraph?name=财务部&hops=1&limit=25&scope=all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "kg",
+                "subgraph"
+              ],
+              "query": [
+                {
+                  "key": "name",
+                  "value": "财务部",
+                  "description": "中心实体精确名称（必填）"
+                },
+                {
+                  "key": "hops",
+                  "value": "1",
+                  "description": "展开跳数：1 或 2，默认 1"
+                },
+                {
+                  "key": "limit",
+                  "value": "25",
+                  "description": "返回实体节点总数上限（5~80，默认 25）"
+                },
+                {
+                  "key": "scope",
+                  "value": "all",
+                  "description": "视图范围切片：all | public | team | mine，默认 all"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "description": "分类 ID 过滤",
+                  "disabled": true
+                },
+                {
+                  "key": "documentId",
+                  "value": "{{docId}}",
+                  "description": "单篇聚焦文档 ID",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "按需展开指定实体的 1 跳或 2 跳可见邻居及内部高权重语义关系边，供前端画布「展开邻居」和「仅聚焦子图」交互使用。"
+          }
+        },
+        {
+          "name": "入图覆盖率统计",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kg/coverage?scope=all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "kg",
+                "coverage"
+              ],
+              "query": [
+                {
+                  "key": "scope",
+                  "value": "all",
+                  "description": "视图范围切片：all | public | team | mine，默认 all"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "",
+                  "description": "分类 ID 过滤",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "对照 PostgreSQL 已发布文档与 Neo4j 已入图文档，返回 { neo4jAvailable, scope, publishedCount, indexedCount, missingCount, coverageRate, orphanCount }。\norphanCount 仅管理员（ROLE_ADMIN）可见，普通用户返回 null。"
+          }
+        },
+        {
+          "name": "清理孤儿节点（管理员）",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/kg/sync-orphans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "kg",
+                "sync-orphans"
+              ]
+            },
+            "description": "需 ROLE_ADMIN。扫描 Neo4j 中已与 PostgreSQL 失联（已删除或非已发布）的 KnowledgeDocument 节点，级联删除其分块、失效来源关系边及孤儿实体，返回 { scannedNeo4jDocs, removedDocIds, removedDocuments, removedOrphanChunks, removedOrphanEntities }。Neo4j 不可用时返回 503。"
+          }
         },
         {
           "name": "手动清理文档图谱",

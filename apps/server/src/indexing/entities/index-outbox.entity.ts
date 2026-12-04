@@ -10,8 +10,8 @@ import { bigintTransformer } from '../../common/transformers/bigint.transformer.
 /** 补偿目标：RAG 向量块 / 文档搜索索引 / 知识图谱 / 可见性字段 */
 export type IndexTarget = 'rag' | 'search' | 'kg' | 'visibility';
 
-/** 操作类型：新建或覆盖 / 删除 / 仅刷可见性 */
-export type IndexOperation = 'upsert' | 'delete' | 'visibility';
+/** 操作类型：新建或覆盖 / 删除 / 仅刷可见性 / 仅刷元数据 */
+export type IndexOperation = 'upsert' | 'delete' | 'visibility' | 'metadata';
 
 /** 任务状态：待执行 / 待重试 / 已完成 / 超过上限放弃 */
 export type IndexOutboxStatus = 'pending' | 'retry' | 'succeeded' | 'dead';

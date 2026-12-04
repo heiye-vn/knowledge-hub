@@ -30,7 +30,7 @@ export interface ExtractionResult {
 /** 单篇文档建图结果 */
 export interface KgBuildResult {
   documentId: string;
-  /** 参与抽取的块数（受 KG_MAX_CHUNKS 上限约束） */
+  /** 参与建图的块数（受 KG_MAX_CHUNKS 上限约束） */
   chunks: number;
   /** 写入 / 复用的实体数 */
   entities: number;
@@ -38,6 +38,14 @@ export interface KgBuildResult {
   relations: number;
   /** 因抽取失败被跳过的块数 */
   failedChunks: number;
+  /** 因低信息量被跳过 LLM 抽取的块数 */
+  skippedChunks?: number;
+  /** 是否因空正文或低信息量跳过整篇实体抽取 */
+  skipped?: boolean;
+  /** 跳过原因 */
+  skipReason?: 'empty_content' | 'low_information';
+  /** 是否存在未达重试阈值的部分分块失败 */
+  partial?: boolean;
 }
 
 /** 批量建图汇总 */
@@ -144,6 +152,9 @@ export interface GraphEdge {
   sourceChunkIds: string[];
 }
 
+/** 图谱视图切片（始终在当前用户 retrieve 权限边界内生效） */
+export type GraphViewScope = 'all' | 'public' | 'team' | 'mine';
+
 /** 全景图谱可视化节点 */
 export interface GraphViewNode {
   id: string;
@@ -153,6 +164,10 @@ export interface GraphViewNode {
   documentId?: string | null;
   updatedAt?: string | null;
   description?: string | null;
+  aliases?: string[];
+  mentions?: number;
+  docCount?: number;
+  relDegree?: number;
 }
 
 /** 全景图谱可视化边 */
@@ -161,10 +176,36 @@ export interface GraphViewEdge {
   target: string;
   relation: string;
   kind: 'mentions' | 'related' | 'tagged';
+  weight?: number;
+}
+
+/** 图谱内已入图文档摘要（供左侧文档导航栏与单篇下钻使用） */
+export interface GraphDocumentSummary {
+  id: string;
+  title: string;
+  summary: string | null;
+  categoryId: string | null;
+  tags: string[];
+  isPublic: boolean;
+  teamId: string | null;
+  authorId: string | null;
+  updatedAt: string | null;
+  entityCount: number;
+  chunkCount: number;
 }
 
 /** 全景图谱数据包（GET /kg/overview） */
 export interface GraphOverview {
+  /** Neo4j 当前是否可用；false 时前端展示降级提示而非正常空态 */
+  neo4jAvailable: boolean;
+  /** 当前生效的数据范围切片 */
+  scope: GraphViewScope;
+  /** 当前画布是否包含文档节点图层 */
+  includeDocuments: boolean;
+  /** 单篇聚焦模式下的当前文档摘要 */
+  focusedDocument: GraphDocumentSummary | null;
+  /** 当前范围切片下的已入图文档列表（供左侧导航栏展示） */
+  documents: GraphDocumentSummary[];
   nodes: GraphViewNode[];
   edges: GraphViewEdge[];
   stats: {
@@ -177,7 +218,14 @@ export interface GraphOverview {
     relatedCount: number;
     entityTypes: Array<{ type: string; count: number }>;
   };
-  topEntities: Array<{ name: string; type: string | null; degree: number }>;
+  topEntities: Array<{
+    name: string;
+    type: string | null;
+    degree: number;
+    docCount?: number;
+    relDegree?: number;
+    mentions?: number;
+  }>;
   recentNodes: Array<{
     id: string;
     name: string;
@@ -185,5 +233,69 @@ export interface GraphOverview {
     updatedAt: string | null;
   }>;
   entityTypes: string[];
+}
+
+/** 实体原文溯源：单个命中分块 */
+export interface GraphEntitySourceChunk {
+  chunkId: string;
+  heading: string | null;
+  content: string;
+  chunkIndex: number;
+}
+
+/** 实体原文溯源：按文档聚合的来源列表 */
+export interface GraphEntitySourceDoc {
+  documentId: string;
+  title: string;
+  summary: string | null;
+  categoryId: string | null;
+  updatedAt: string | null;
+  isPublic: boolean;
+  chunks: GraphEntitySourceChunk[];
+}
+
+/** 实体详情与原文溯源响应（GET /kg/entity-detail） */
+export interface GraphEntityDetail {
+  neo4jAvailable: boolean;
+  entity: {
+    name: string;
+    type: string;
+    description: string | null;
+    aliases: string[];
+    mentions: number;
+    docCount: number;
+  } | null;
+  relations: GraphNeighbor[];
+  sources: GraphEntitySourceDoc[];
+}
+
+/** 实体 1~2 跳邻居子图响应（GET /kg/subgraph） */
+export interface GraphSubgraph {
+  neo4jAvailable: boolean;
+  center: string;
+  hops: number;
+  nodes: GraphViewNode[];
+  edges: GraphViewEdge[];
+}
+
+/** 当前权限与视图范围的入图覆盖率（GET /kg/coverage） */
+export interface GraphCoverage {
+  neo4jAvailable: boolean;
+  scope: GraphViewScope;
+  publishedCount: number;
+  indexedCount: number;
+  missingCount: number;
+  coverageRate: number;
+  /** 仅管理员可见：Neo4j 中残留的孤儿文档节点数 */
+  orphanCount: number | null;
+}
+
+/** 管理员孤儿节点清理结果（POST /kg/sync-orphans） */
+export interface GraphOrphanSyncResult {
+  scannedNeo4jDocs: number;
+  removedDocIds: string[];
+  removedDocuments: number;
+  removedOrphanChunks: number;
+  removedOrphanEntities: number;
 }
 
