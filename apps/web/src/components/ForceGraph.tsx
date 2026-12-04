@@ -1,13 +1,23 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import * as echarts from 'echarts'
+import {
+  KG_DOC_NODE_COLOR,
+  KG_TAG_NODE_COLOR,
+  getEntityTypeColor,
+  getEntityTypeLabel,
+  getRelationLabel,
+} from '../constants/kg'
 import type { GraphViewEdge, GraphViewNode } from '../types'
 import { escapeHtml } from '../utils'
+
+export type GraphLayoutMode = 'force' | 'circular'
 
 export interface ForceGraphRef {
   zoomIn: () => void
   zoomOut: () => void
   reset: () => void
   exportPng: (filename?: string) => void
+  focusNode: (nodeId: string) => void
 }
 
 interface ForceGraphProps {
@@ -17,31 +27,48 @@ interface ForceGraphProps {
   loading?: boolean
   /** 对话框内的小画布：放大节点、显示全部标签、加大斥力 */
   compact?: boolean
-}
-
-/** 节点配色规范 */
-const COLOR_MAP: Record<string, string> = {
-  document: '#1677ff', // 文档蓝
-  tag: '#722ed1', // 标签紫
-  PERSON: '#fa8c16', // 人物橙
-  ORG: '#13c2c2', // 组织青
-  CONCEPT: '#52c41a', // 知识点/概念绿
-  DEFAULT_ENTITY: '#389e0d',
+  /** 布局模式：力导向（默认）或环形布局 */
+  layout?: GraphLayoutMode
+  /** 当前选中节点 ID（高亮外框） */
+  selectedNodeId?: string | null
+  /** 是否在关系边上直接显示中文语义标签 */
+  showEdgeLabels?: boolean
 }
 
 function getNodeColor(node: GraphViewNode): string {
-  if (node.kind === 'document') return COLOR_MAP.document
-  if (node.kind === 'tag') return COLOR_MAP.tag
-  const type = (node.type || '').toUpperCase()
-  return COLOR_MAP[type] || COLOR_MAP.DEFAULT_ENTITY
+  if (node.kind === 'document') return KG_DOC_NODE_COLOR
+  if (node.kind === 'tag') return KG_TAG_NODE_COLOR
+  return getEntityTypeColor(node.type)
+}
+
+function getNodeSymbol(node: GraphViewNode): string {
+  if (node.kind === 'document') return 'roundRect'
+  if (node.kind === 'tag') return 'diamond'
+  return 'circle'
 }
 
 export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
-  ({ nodes, edges, onNodeClick, loading, compact = false }, ref) => {
+  (
+    {
+      nodes,
+      edges,
+      onNodeClick,
+      loading,
+      compact = false,
+      layout = 'force',
+      selectedNodeId = null,
+      showEdgeLabels,
+    },
+    ref,
+  ) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const chartRef = useRef<echarts.ECharts | null>(null)
+    const onNodeClickRef = useRef(onNodeClick)
+    const nodesRef = useRef(nodes)
+    const highlightedIdxRef = useRef<number | null>(null)
+    onNodeClickRef.current = onNodeClick
+    nodesRef.current = nodes
 
-    // 暴露图表缩放、重置与导出能力
     useImperativeHandle(ref, () => ({
       zoomIn: () => {
         const chart = chartRef.current
@@ -67,7 +94,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
         if (series && typeof series === 'object' && 'zoom' in series) {
           const currentZoom = (series.zoom as number) || 1
           chart.setOption({
-            series: [{ zoom: Math.max(currentZoom * 0.8, 0.2) }],
+            series: [{ zoom: Math.max(currentZoom * 0.8, 0.25) }],
           })
         }
       },
@@ -84,16 +111,31 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
         const url = chart.getDataURL({
           type: 'png',
           pixelRatio: 2,
-          backgroundColor: '#ffffff',
+          backgroundColor: '#faf9f5',
         })
         const a = document.createElement('a')
         a.href = url
         a.download = filename
         a.click()
       },
+      focusNode: (nodeId: string) => {
+        const chart = chartRef.current
+        if (!chart) return
+        const idx = nodesRef.current.findIndex((item) => item.id === nodeId)
+        if (idx < 0) return
+        if (highlightedIdxRef.current !== null) {
+          chart.dispatchAction({
+            type: 'downplay',
+            seriesIndex: 0,
+            dataIndex: highlightedIdxRef.current,
+          })
+        }
+        highlightedIdxRef.current = idx
+        chart.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: idx })
+      },
     }))
 
-    // 初始化 ECharts 实例与事件监听
+    // 初始化 ECharts 实例与事件监听（不随回调变化重建实例）
     useEffect(() => {
       if (!containerRef.current) return
       const chart = echarts.init(containerRef.current)
@@ -102,8 +144,8 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
       chart.on('click', 'series.graph', (params) => {
         if (params.dataType === 'node' && params.data) {
           const raw = (params.data as { rawNode?: GraphViewNode }).rawNode
-          if (raw && onNodeClick) {
-            onNodeClick(raw)
+          if (raw && onNodeClickRef.current) {
+            onNodeClickRef.current(raw)
           }
         }
       })
@@ -118,7 +160,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
         chart.dispose()
         chartRef.current = null
       }
-    }, [onNodeClick])
+    }, [])
 
     // 数据驱动渲染拓扑
     useEffect(() => {
@@ -128,48 +170,71 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
       if (loading) {
         chart.showLoading({
           text: '图谱数据加载中...',
-          color: '#1677ff',
-          textColor: '#595959',
-          maskColor: 'rgba(255, 255, 255, 0.6)',
+          color: '#2352a0',
+          textColor: '#5a6577',
+          maskColor: 'rgba(250, 249, 245, 0.72)',
         })
         return
       }
 
       chart.hideLoading()
 
-      // 计算每个节点的度数以调整 symbolSize
       const degreeMap = new Map<string, number>()
       for (const edge of edges) {
         degreeMap.set(edge.source, (degreeMap.get(edge.source) || 0) + 1)
         degreeMap.set(edge.target, (degreeMap.get(edge.target) || 0) + 1)
       }
 
+      const displayEdgeLabels =
+        showEdgeLabels !== undefined
+          ? showEdgeLabels
+          : !compact && edges.length <= 65
+
       const chartNodes = nodes.map((n) => {
-        const degree = degreeMap.get(n.id) || 0
+        const localDegree = degreeMap.get(n.id) || 0
+        const metricWeight = Math.max(
+          localDegree,
+          n.relDegree ?? 0,
+          Math.min(n.mentions ?? 0, 8),
+        )
         const isDoc = n.kind === 'document'
-        const baseSize = (isDoc ? 26 : n.kind === 'tag' ? 18 : 22) *
-          (compact ? 1.15 : 1)
-        const size = Math.min(baseSize + degree * 2, compact ? 56 : 50)
+        const isSelected = Boolean(selectedNodeId && n.id === selectedNodeId)
+        const baseSize =
+          (isDoc ? 28 : n.kind === 'tag' ? 18 : 20) * (compact ? 1.15 : 1)
+        const size = Math.min(
+          baseSize + Math.round(Math.sqrt(metricWeight) * 6),
+          compact ? 54 : 52,
+        )
         const color = getNodeColor(n)
+        const showLabel =
+          compact ||
+          isSelected ||
+          isDoc ||
+          nodes.length <= 45 ||
+          localDegree >= 2
 
         return {
           id: n.id,
           name: n.name,
-          symbolSize: size,
+          symbol: getNodeSymbol(n),
+          symbolSize: isSelected ? Math.min(size + 6, 58) : size,
           itemStyle: {
             color,
-            borderColor: '#ffffff',
-            borderWidth: 2,
-            shadowColor: 'rgba(0, 0, 0, 0.12)',
-            shadowBlur: 6,
+            borderColor: isSelected ? '#1b2a41' : '#ffffff',
+            borderWidth: isSelected ? 3.5 : 2,
+            shadowColor: isSelected
+              ? 'rgba(35, 82, 160, 0.36)'
+              : 'rgba(27, 42, 65, 0.12)',
+            shadowBlur: isSelected ? 14 : 6,
           },
           label: {
-            show: compact || degree >= 2 || isDoc,
+            show: showLabel,
             position: 'bottom' as const,
             formatter: '{b}',
-            fontSize: compact ? (isDoc ? 13 : 12) : isDoc ? 12 : 11,
-            color: '#262626',
-            width: compact ? 96 : 140,
+            fontSize: compact ? (isDoc ? 13 : 12) : isSelected ? 12.5 : isDoc ? 12 : 11,
+            fontWeight: isSelected || isDoc ? 600 : 400,
+            color: isSelected ? '#1b2a41' : '#263244',
+            width: compact ? 96 : 124,
             overflow: 'truncate' as const,
             ellipsis: '…',
           },
@@ -178,42 +243,73 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
       })
 
       const chartLinks = edges.map((e) => {
+        const relationLabel = getRelationLabel(e.relation)
+        const weight = typeof e.weight === 'number' ? e.weight : 0.6
         let isDashed = false
-        let color = '#8c8c8c'
-        let curveness = 0.1
+        let color = '#94a3b8'
+        let curveness = 0.14
+        let width = 1.4
 
         if (e.kind === 'mentions') {
-          color = '#1677ff'
-          isDashed = false
-          curveness = 0.12
+          color = 'rgba(29, 78, 216, 0.45)'
+          isDashed = true
+          curveness = 0.1
+          width = 1.2
         } else if (e.kind === 'tagged') {
-          color = '#722ed1'
+          color = 'rgba(124, 58, 237, 0.45)'
           isDashed = true
-          curveness = 0.06
+          curveness = 0.08
+          width = 1.1
         } else if (e.kind === 'related') {
-          color = '#bfbfbf'
-          isDashed = true
-          curveness = 0.2
+          const isFallback =
+            (e.relation || '').trim().toUpperCase() === 'RELATED_TO' ||
+            e.relation === '关联'
+          color = isFallback ? '#cbd5e1' : '#7b8fa8'
+          isDashed = isFallback
+          curveness = layout === 'circular' ? 0.22 : 0.16
+          width = isFallback ? 1.1 : Math.min(1.2 + weight * 1.4, 2.6)
         }
 
         return {
           source: e.source,
           target: e.target,
-          value: 1,
-          rawRelation: e.relation,
+          value: weight,
+          rawRelation: relationLabel,
+          rawEdge: e,
+          label: {
+            show: displayEdgeLabels && e.kind === 'related',
+            formatter: relationLabel,
+            fontSize: 10,
+            color: '#64748b',
+            backgroundColor: 'rgba(250, 249, 245, 0.84)',
+            padding: [1, 4],
+            borderRadius: 3,
+          },
           lineStyle: {
             color,
-            width: e.kind === 'mentions' ? 1.5 : 1.2,
+            width,
             type: (isDashed ? 'dashed' : 'solid') as 'dashed' | 'solid',
             curveness,
           },
         }
       })
 
+      const forceRepulsion = compact
+        ? 260
+        : nodes.length > 50
+          ? 340
+          : nodes.length > 25
+            ? 280
+            : 240
+
       const option: echarts.EChartsOption = {
         tooltip: {
           trigger: 'item',
           confine: true,
+          backgroundColor: 'rgba(255, 255, 255, 0.96)',
+          borderColor: '#e6e3d8',
+          borderWidth: 1,
+          textStyle: { color: '#1f2937' },
           formatter: (params: unknown) => {
             const p = params as
               | {
@@ -228,8 +324,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
                   data: {
                     rawRelation?: string
                     value?: number
-                    source?: string
-                    target?: string
+                    rawEdge?: GraphViewEdge
                   }
                 }
 
@@ -237,18 +332,32 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
               const node = p.data.rawNode
               const kindLabel =
                 node.kind === 'document'
-                  ? '文档'
+                  ? '知识文档'
                   : node.kind === 'tag'
                     ? '标签'
-                    : `实体 (${node.type || '通用'})`
-              return `<div style="font-size:12px;max-width:280px;">
-                <div style="font-weight:600;margin-bottom:4px;">${escapeHtml(node.name)}</div>
-                <div style="color:#8c8c8c;">类型：${escapeHtml(kindLabel)}</div>
-                ${node.description ? `<div style="margin-top:4px;color:#595959;">${escapeHtml(node.description)}</div>` : ''}
+                    : getEntityTypeLabel(node.type)
+              const metrics: string[] = []
+              if (typeof node.docCount === 'number' && node.docCount > 0) {
+                metrics.push(`跨 ${node.docCount} 篇文档`)
+              }
+              if (typeof node.mentions === 'number' && node.mentions > 0) {
+                metrics.push(`提及 ${node.mentions} 次`)
+              }
+              if (typeof node.relDegree === 'number' && node.relDegree > 0) {
+                metrics.push(`关联 ${node.relDegree} 条`)
+              }
+              return `<div style="font-size:12px;max-width:280px;line-height:1.5;">
+                <div style="font-weight:600;color:#1b2a41;margin-bottom:3px;">${escapeHtml(node.name)}</div>
+                <div style="color:#5a6577;">类型：${escapeHtml(kindLabel)}${metrics.length ? ` · ${escapeHtml(metrics.join(' / '))}` : ''}</div>
+                ${node.description ? `<div style="margin-top:4px;color:#374151;white-space:normal;">${escapeHtml(node.description)}</div>` : ''}
               </div>`
             }
             if (p.dataType === 'edge' && p.data) {
-              return `<div style="font-size:12px;">关系：<b>${escapeHtml(p.data.rawRelation || '关联')}</b></div>`
+              const weightStr =
+                typeof p.data.value === 'number' && p.data.rawEdge?.kind === 'related'
+                  ? `（置信度 ${Math.round(p.data.value * 100)}%）`
+                  : ''
+              return `<div style="font-size:12px;">关系：<b>${escapeHtml(p.data.rawRelation || '关联')}</b>${escapeHtml(weightStr)}</div>`
             }
             return ''
           },
@@ -256,7 +365,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
         series: [
           {
             type: 'graph',
-            layout: 'force',
+            layout,
             animation: false,
             data: chartNodes,
             links: chartLinks,
@@ -270,13 +379,21 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
               lineStyle: {
                 width: 3,
               },
+              edgeLabel: {
+                show: true,
+                fontSize: 11,
+                fontWeight: 600,
+                color: '#1b2a41',
+              },
+            },
+            circular: {
+              rotateLabel: true,
             },
             force: {
-              repulsion: compact ? 240 : 220,
-              edgeLength: compact ? [80, 140] : [60, 140],
-              gravity: compact ? 0.08 : 0.12,
-              friction: compact ? 0.7 : 0.6,
-              // 关掉后节点会叠在原点；对话框内尤其明显
+              repulsion: forceRepulsion,
+              edgeLength: compact ? [80, 140] : [90, 170],
+              gravity: compact ? 0.08 : 0.09,
+              friction: compact ? 0.7 : 0.62,
               layoutAnimation: true,
             },
             labelLayout: {
@@ -286,8 +403,31 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
         ],
       }
 
+      if (!selectedNodeId && highlightedIdxRef.current !== null) {
+        chart.dispatchAction({
+          type: 'downplay',
+          seriesIndex: 0,
+          dataIndex: highlightedIdxRef.current,
+        })
+        highlightedIdxRef.current = null
+        chart.clear()
+      }
       chart.setOption(option, true)
-    }, [nodes, edges, loading, compact])
+    }, [nodes, edges, loading, compact, layout, selectedNodeId, showEdgeLabels])
+
+    // 取消选中节点时清除 ECharts 邻接淡化态，恢复全图清晰展示
+    useEffect(() => {
+      const chart = chartRef.current
+      if (!chart || loading) return
+      if (!selectedNodeId && highlightedIdxRef.current !== null) {
+        chart.dispatchAction({
+          type: 'downplay',
+          seriesIndex: 0,
+          dataIndex: highlightedIdxRef.current,
+        })
+        highlightedIdxRef.current = null
+      }
+    }, [selectedNodeId, loading])
 
     return (
       <div

@@ -8,6 +8,8 @@ import {
   getVisibilityMeta,
   isAdmin,
   isReviewer,
+  normalizeSearchTags,
+  pickSearchSnippet,
   roleLabel,
 } from './utils'
 import { extFromName, fileTypeLabel } from './components/FileTypeIcon'
@@ -126,5 +128,46 @@ describe('权限工具', () => {
     expect(roleLabel('ROLE_REVIEWER')).toBe('文档审核员')
     expect(roleLabel('ROLE_USER')).toBe('普通成员')
     expect(roleLabel('ROLE_FINANCE_EDITOR')).toBe('ROLE_FINANCE_EDITOR')
+  })
+
+  it('normalizeSearchTags 兼容数组、逗号分隔字符串与空值', () => {
+    expect(normalizeSearchTags(['架构', ' ES ', ''])).toEqual(['架构', 'ES'])
+    expect(normalizeSearchTags('a, b, ')).toEqual(['a', 'b'])
+    expect(normalizeSearchTags(null)).toEqual([])
+    expect(normalizeSearchTags(undefined)).toEqual([])
+  })
+
+  it('pickSearchSnippet 按正文高亮 > snippet > 摘要高亮 > 原始摘要顺序回退', () => {
+    expect(
+      pickSearchSnippet({
+        highlight: { content: ['<em>正文</em>片段'], summary: ['<em>摘要</em>片段'] },
+        snippet: '默认截断片段',
+        summary: '原始摘要',
+      }),
+    ).toBe('<em>正文</em>片段')
+    expect(
+      pickSearchSnippet({
+        highlight: { summary: ['<em>摘要</em>片段'] },
+        snippet: '默认截断片段',
+        summary: '原始摘要',
+      }),
+    ).toBe('默认截断片段')
+    expect(
+      pickSearchSnippet({
+        highlight: { summary: ['<em>摘要</em>片段'] },
+        snippet: null,
+        summary: '原始摘要',
+      }),
+    ).toBe('<em>摘要</em>片段')
+    expect(
+      pickSearchSnippet({
+        highlight: null,
+        snippet: null,
+        summary: '原始摘要',
+      }),
+    ).toBe('原始摘要')
+    expect(
+      pickSearchSnippet({ highlight: null, snippet: null, summary: null }),
+    ).toBe('')
   })
 })

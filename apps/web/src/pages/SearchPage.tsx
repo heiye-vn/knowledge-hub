@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ClockCircleOutlined, SearchOutlined } from '@ant-design/icons'
 import {
   Button,
@@ -18,6 +18,8 @@ import {
   flattenCategories,
   formatTime,
   getVisibilityMeta,
+  normalizeSearchTags,
+  pickSearchSnippet,
   safeHighlight,
 } from '../utils'
 import { FileTypeIcon } from '../components/FileTypeIcon'
@@ -26,16 +28,18 @@ import { KhEmpty } from '../components/KhEmpty'
 
 export default function SearchPage() {
   const navigate = useNavigate()
-  const [keyword, setKeyword] = useState('')
+  const [searchParams] = useSearchParams()
+  const initialQuery = searchParams.get('q') || ''
+  const [keyword, setKeyword] = useState(initialQuery)
   const [categoryId, setCategoryId] = useState<string>()
   const [categories, setCategories] = useState<{ value: string; label: string }[]>([])
-  const [status, setStatus] = useState<number | undefined>()
   const [page, setPage] = useState(1)
   const [pageSize] = useState(10)
   const [total, setTotal] = useState(0)
   const [items, setItems] = useState<SearchHit[]>([])
   const [loading, setLoading] = useState(false)
   const [elapsed, setElapsed] = useState<number | null>(null)
+  const lastAutoQueryRef = useRef<string>('')
 
   useEffect(() => {
     categoryApi
@@ -51,8 +55,8 @@ export default function SearchPage() {
       .catch(() => setCategories([]))
   }, [])
 
-  async function runSearch(nextPage = 1) {
-    const q = keyword.trim()
+  async function runSearch(nextPage = 1, overrideKeyword?: string) {
+    const q = (overrideKeyword ?? keyword).trim()
     if (!q) {
       message.warning('请输入关键词')
       return
@@ -61,13 +65,12 @@ export default function SearchPage() {
     const started = performance.now()
     try {
       const res = await searchApi.search({
-        keyword: q,
+        query: q,
         page: nextPage,
         pageSize,
         categoryId: categoryId || undefined,
-        status,
       })
-      setItems(res.items || [])
+      setItems(res.hits || [])
       setTotal(res.total || 0)
       setPage(nextPage)
       setElapsed((performance.now() - started) / 1000)
@@ -77,6 +80,14 @@ export default function SearchPage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    const q = initialQuery.trim()
+    if (!q || lastAutoQueryRef.current === q) return
+    lastAutoQueryRef.current = q
+    setKeyword(q)
+    void runSearch(1, q)
+  }, [initialQuery])
 
   return (
     <div className="kh-page">
@@ -111,23 +122,9 @@ export default function SearchPage() {
           onChange={setCategoryId}
           options={categories}
         />
-        <Select
-          allowClear
-          style={{ width: 160 }}
-          placeholder="文档状态"
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: 1, label: '已发布' },
-            { value: 0, label: '草稿' },
-            { value: 3, label: '待审核' },
-            { value: 2, label: '已归档' },
-          ]}
-        />
         <Button
           onClick={() => {
             setCategoryId(undefined)
-            setStatus(undefined)
           }}
         >
           清空
@@ -149,20 +146,17 @@ export default function SearchPage() {
 
       {items.map((hit) => {
         const titleHtml = hit.highlight?.title?.[0] || hit.title
-        const snippet =
-          hit.highlight?.content?.[0] ||
-          hit.highlight?.summary?.[0] ||
-          hit.summary ||
-          ''
+        const snippet = pickSearchSnippet(hit)
         const statusMeta =
           hit.status != null ? DOC_STATUS[hit.status] : undefined
         const vis = getVisibilityMeta(hit)
+        const tags = normalizeSearchTags(hit.tags)
         return (
           <div className="kh-hit" key={hit.id}>
             <div className="kh-hit-icon">
               <FileTypeIcon name={hit.title} size={28} />
             </div>
-            <div style={{ flex: 1 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
               <div
                 className="kh-hit-title"
                 onClick={() => navigate(`/documents/${hit.id}`)}
@@ -193,15 +187,13 @@ export default function SearchPage() {
                   </Tag>
                 ) : null}
                 <Tag color={vis.color}>{vis.label}</Tag>
-                <Space size={4}>
-                  {(hit.tags || '')
-                    .split(',')
-                    .map((t) => t.trim())
-                    .filter(Boolean)
-                    .map((t) => (
+                {tags.length ? (
+                  <Space size={4} wrap>
+                    {tags.map((t) => (
                       <Tag key={t}>{t}</Tag>
                     ))}
-                </Space>
+                  </Space>
+                ) : null}
               </div>
             </div>
           </div>

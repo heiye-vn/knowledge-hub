@@ -1,4 +1,4 @@
-import type { AuthUser, CategoryNode, TeamTreeNode } from './types'
+import type { AuthUser, CategoryNode, SearchHit, TeamTreeNode } from './types'
 
 export interface DocStatusMeta {
   code: number
@@ -194,4 +194,31 @@ export function formatFileSize(bytes?: string | number | null): string {
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
   if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`
   return `${(size / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+/** 规范化文档搜索命中的标签数组（兼容字符串数组与逗号分隔字符串） */
+export function normalizeSearchTags(tags?: string[] | string | null): string[] {
+  if (Array.isArray(tags)) {
+    return tags.map((t) => String(t).trim()).filter(Boolean)
+  }
+  if (typeof tags === 'string') {
+    return tags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+  }
+  return []
+}
+
+/** 按优先级选取搜索结果摘要：正文高亮 > 后端 snippet > 摘要高亮 > 原始摘要 */
+export function pickSearchSnippet(
+  hit: Pick<SearchHit, 'highlight' | 'snippet' | 'summary'>,
+): string {
+  return (
+    hit.highlight?.content?.[0] ||
+    hit.snippet ||
+    hit.highlight?.summary?.[0] ||
+    hit.summary ||
+    ''
+  )
 }

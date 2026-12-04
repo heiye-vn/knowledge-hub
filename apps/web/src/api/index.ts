@@ -12,14 +12,22 @@ import type {
   DocumentChunksResponse,
   DocumentItem,
   DocumentOverviewStats,
+  DocumentSearchRequest,
+  DocumentSearchResult,
   DocumentVersionDetail,
   DocumentVersionSummary,
+  GraphCoverage,
   GraphEdge,
+  GraphEntityDetail,
   GraphHit,
   GraphNode,
+  GraphOrphanSyncResult,
   GraphOverview,
+  GraphSubgraph,
+  GraphViewScope,
   ImportTaskView,
   IndexOutboxStats,
+  KgBuildEnqueueResult,
   LoginResult,
   MemoryItem,
   NotificationItem,
@@ -28,11 +36,11 @@ import type {
   RagReindexResult,
   ReviewTask,
   RoleItem,
-  SearchHit,
   SearchMode,
   ShareDocument,
   ShareLink,
   SharePreview,
+  TaskStatusView,
   TeamItem,
   TeamTreeNode,
   UserReviewScopesResult,
@@ -188,14 +196,8 @@ export const notificationApi = {
 
 export const searchApi = {
   /** 文档全文搜索（对齐主项目 POST /search/documents） */
-  search: (body: {
-    keyword?: string
-    page?: number
-    pageSize?: number
-    categoryId?: string
-    authorId?: string
-    status?: number
-  }) => post<PageResult<SearchHit>>('/search/documents', body),
+  search: (body: DocumentSearchRequest) =>
+    post<DocumentSearchResult>('/search/documents', body),
 }
 
 export const aiApi = {
@@ -240,12 +242,17 @@ export const memoryApi = {
 }
 
 export const graphApi = {
-  /** 全景图谱（对齐主项目 GET /kg/overview） */
+  /** 全景图谱（核心骨架、视图切片、单篇下钻与文档图层开关） */
   overview: (query: {
+    scope?: GraphViewScope
+    categoryId?: string
+    documentId?: string
     keyword?: string
     entityType?: string
     from?: string
     to?: string
+    includeDocuments?: boolean
+    entityLimit?: number
     docLimit?: number
   }) => {
     const params = new URLSearchParams()
@@ -255,6 +262,53 @@ export const graphApi = {
     const qs = params.toString()
     return get<GraphOverview>(`/kg/overview${qs ? `?${qs}` : ''}`)
   },
+  /** 实体详情与原文溯源（关系列表 + 权限过滤后的 DocumentChunk 原文片段） */
+  entityDetail: (query: {
+    name: string
+    scope?: GraphViewScope
+    categoryId?: string
+    documentId?: string
+    chunkLimit?: number
+    relationLimit?: number
+  }) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== '') params.set(k, String(v))
+    }
+    return get<GraphEntityDetail>(`/kg/entity-detail?${params}`)
+  },
+  /** 实体 1~2 跳邻居子图展开 */
+  subgraph: (query: {
+    name: string
+    hops?: 1 | 2
+    limit?: number
+    scope?: GraphViewScope
+    categoryId?: string
+    documentId?: string
+  }) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== '') params.set(k, String(v))
+    }
+    return get<GraphSubgraph>(`/kg/subgraph?${params}`)
+  },
+  /** 当前权限与视图切片的入图覆盖率 */
+  coverage: (query?: { scope?: GraphViewScope; categoryId?: string }) => {
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(query ?? {})) {
+      if (v !== undefined && v !== '') params.set(k, String(v))
+    }
+    const qs = params.toString()
+    return get<GraphCoverage>(`/kg/coverage${qs ? `?${qs}` : ''}`)
+  },
+  /** 管理员：触发全量或指定文档重建图谱 */
+  build: (documentIds?: string[]) =>
+    post<KgBuildEnqueueResult>(
+      '/kg/build',
+      documentIds?.length ? { documentIds } : {},
+    ),
+  /** 管理员：清理 Neo4j 孤儿节点 */
+  syncOrphans: () => post<GraphOrphanSyncResult>('/kg/sync-orphans', {}),
   search: (keyword: string, limit = 50) => {
     const params = new URLSearchParams({ keyword, limit: String(limit) })
     return get<GraphHit[]>(`/kg/search?${params}`)
@@ -265,6 +319,12 @@ export const graphApi = {
     return get<GraphNode[]>(`/kg/nodes?${params}`)
   },
   edges: (limit = 120) => get<GraphEdge[]>(`/kg/edges?limit=${limit}`),
+}
+
+/** 异步队列任务状态查询（GET /tasks/:taskId，供管理员查看 KG / RAG 重建进度） */
+export const taskApi = {
+  status: (taskId: string) =>
+    get<TaskStatusView>(`/tasks/${encodeURIComponent(taskId)}`),
 }
 
 export const userApi = {

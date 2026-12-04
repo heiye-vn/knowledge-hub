@@ -72,19 +72,40 @@ export interface SearchHit {
   id: string
   title: string
   summary?: string | null
+  snippet?: string | null
   categoryId?: string | null
-  tags?: string | null
+  tags?: string[] | string | null
   authorId?: string | null
   status?: number | null
   publishTime?: string | null
   score: number
-  highlight: {
-    title: string[]
-    summary: string[]
-    content: string[]
-  }
+  highlight?: {
+    title?: string[]
+    summary?: string[]
+    content?: string[]
+  } | null
   teamId?: string | null
   isPublic?: boolean | null
+  viewCount?: number
+  likeCount?: number
+  commentCount?: number
+}
+
+export interface DocumentSearchRequest {
+  query?: string
+  page?: number
+  pageSize?: number
+  categoryId?: string
+  authorId?: string
+  teamId?: string
+  status?: number
+}
+
+export interface DocumentSearchResult {
+  total: number
+  page: number
+  pageSize: number
+  hits: SearchHit[]
 }
 
 export type SearchMode = 'hybrid' | 'vector' | 'keyword'
@@ -182,6 +203,8 @@ export interface GraphHit {
   snippet?: string | null
 }
 
+export type GraphViewScope = 'all' | 'public' | 'team' | 'mine'
+
 export interface GraphViewNode {
   id: string
   name: string
@@ -190,6 +213,10 @@ export interface GraphViewNode {
   documentId?: string | null
   updatedAt?: string | null
   description?: string | null
+  aliases?: string[]
+  mentions?: number
+  docCount?: number
+  relDegree?: number
 }
 
 export interface GraphViewEdge {
@@ -197,9 +224,29 @@ export interface GraphViewEdge {
   target: string
   relation: string
   kind: 'mentions' | 'related' | 'tagged'
+  weight?: number
+}
+
+export interface GraphDocumentSummary {
+  id: string
+  title: string
+  summary: string | null
+  categoryId: string | null
+  tags: string[]
+  isPublic: boolean
+  teamId: string | null
+  authorId: string | null
+  updatedAt: string | null
+  entityCount: number
+  chunkCount: number
 }
 
 export interface GraphOverview {
+  neo4jAvailable: boolean
+  scope: GraphViewScope
+  includeDocuments: boolean
+  focusedDocument: GraphDocumentSummary | null
+  documents: GraphDocumentSummary[]
   nodes: GraphViewNode[]
   edges: GraphViewEdge[]
   stats: {
@@ -212,9 +259,106 @@ export interface GraphOverview {
     relatedCount: number
     entityTypes: Array<{ type: string; count: number }>
   }
-  topEntities: Array<{ name: string; type: string | null; degree: number }>
+  topEntities: Array<{
+    name: string
+    type: string | null
+    degree: number
+    docCount?: number
+    relDegree?: number
+    mentions?: number
+  }>
   recentNodes: Array<{ id: string; name: string; kind: string; updatedAt: string | null }>
   entityTypes: string[]
+}
+
+export interface GraphNeighborItem {
+  entity: {
+    name: string
+    type: string
+    description: string | null
+    mentions: number
+  }
+  relation: string
+  weight: number
+  sourceChunkIds: string[]
+  direction: 'out' | 'in'
+}
+
+export interface GraphEntitySourceChunk {
+  chunkId: string
+  heading: string | null
+  content: string
+  chunkIndex: number
+}
+
+export interface GraphEntitySourceDoc {
+  documentId: string
+  title: string
+  summary: string | null
+  categoryId: string | null
+  updatedAt: string | null
+  isPublic: boolean
+  chunks: GraphEntitySourceChunk[]
+}
+
+export interface GraphEntityDetail {
+  neo4jAvailable: boolean
+  entity: {
+    name: string
+    type: string
+    description: string | null
+    aliases: string[]
+    mentions: number
+    docCount: number
+  } | null
+  relations: GraphNeighborItem[]
+  sources: GraphEntitySourceDoc[]
+}
+
+export interface GraphSubgraph {
+  neo4jAvailable: boolean
+  center: string
+  hops: number
+  nodes: GraphViewNode[]
+  edges: GraphViewEdge[]
+}
+
+export interface GraphCoverage {
+  neo4jAvailable: boolean
+  scope: GraphViewScope
+  publishedCount: number
+  indexedCount: number
+  missingCount: number
+  coverageRate: number
+  orphanCount: number | null
+}
+
+export interface GraphOrphanSyncResult {
+  scannedNeo4jDocs: number
+  removedDocIds: string[]
+  removedDocuments: number
+  removedOrphanChunks: number
+  removedOrphanEntities: number
+}
+
+export interface KgBuildEnqueueResult {
+  taskId: string
+  queued: number | 'all'
+}
+
+export interface TaskStatusView {
+  taskId: string
+  queue: string
+  type: string | null
+  documentIds: string[] | null
+  state: string
+  attemptsMade: number
+  maxAttempts: number | null
+  failedReason: string | null
+  result: unknown
+  enqueuedAt: number | null
+  startedAt: number | null
+  finishedAt: number | null
 }
 
 export interface GraphNode {

@@ -99,9 +99,11 @@ export default function ChatPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const sessionId = params.get('session') || undefined
+  const initialPrompt = params.get('prompt') || ''
 
   const [sessions, setSessions] = useState<ChatSession[]>([])
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(initialPrompt)
+  const appliedPromptRef = useRef<string>(initialPrompt)
   const [topK, setTopK] = useState(5)
   const [mode, setMode] = useState<SearchMode>('hybrid')
   const [ragOnlyLoading, setRagOnlyLoading] = useState(false)
@@ -197,6 +199,14 @@ export default function ChatPage() {
   useEffect(() => {
     setInspectSource(null)
   }, [sessionId])
+
+  useEffect(() => {
+    const trimmed = initialPrompt.trim()
+    if (!trimmed || appliedPromptRef.current === trimmed) return
+    appliedPromptRef.current = trimmed
+    setInput(trimmed)
+    textareaRef.current?.focus()
+  }, [initialPrompt])
 
   useEffect(() => {
     if (streaming) return
