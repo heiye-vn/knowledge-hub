@@ -136,7 +136,7 @@ services:
   # 不是发布链路的强依赖：NEO4J_ENABLED=false 时应用照常启动，仅图谱不可用
   # 固定 Neo4j 版本，避免 latest 漂移导致 APOC / Cypher 行为变化
   neo4j:
-    image: neo4j:2026.04.0
+    image: neo4j:2026.08.1
     container_name: knowledge_hub_neo4j
     restart: unless-stopped
     ports:
