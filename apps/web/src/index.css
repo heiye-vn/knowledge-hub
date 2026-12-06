@@ -5096,3 +5096,51 @@ tr.kh-locate-highlight th {
   font-weight: 500;
 }
 
+/* ===== 审计日志管理页 ===== */
+.kh-audit-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.kh-audit-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.kh-audit-actions {
+  flex-shrink: 0;
+}
+
+.kh-audit-table .ant-table-thead > tr > th,
+.kh-audit-table .ant-table-tbody > tr > td {
+  padding-inline: 10px;
+}
+
+.kh-audit-content {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.kh-audit-mono {
+  font-family: var(--kh-font-mono);
+  font-size: 12.5px;
+  color: var(--kh-text-2);
+  white-space: nowrap;
+}
+
+.kh-audit-ua {
+  color: var(--kh-text-2);
+  cursor: help;
+}
+
+
+
+

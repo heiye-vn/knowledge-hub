@@ -143,6 +143,51 @@ export async function requestBlob(value: string, init: RequestInit = {}): Promis
   return res.blob()
 }
 
+export interface DownloadedExportFile {
+  blob: Blob
+  filename: string | null
+  count: number | null
+  truncated: boolean
+}
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1])
+    } catch {
+      return utf8Match[1]
+    }
+  }
+  const plainMatch = header.match(/filename="?([^";]+)"?/i)
+  return plainMatch?.[1] ?? null
+}
+
+/** 管理员审计日志导出（复用统一认证、401 刷新与禁止重定向约束） */
+export async function requestAuditExport(
+  path: string,
+  init: RequestInit = {},
+): Promise<DownloadedExportFile> {
+  if (!/^\/audit\/logs\/export(?:\?.*)?$/.test(path)) {
+    throw new ApiError(400, '不支持的导出接口地址')
+  }
+  const res = await requestResponse(path, {
+    ...init,
+    method: 'GET',
+    redirect: 'error',
+    cache: 'no-store',
+  })
+  const rawCount = res.headers.get('X-Audit-Export-Count')
+  const parsedCount = rawCount !== null ? Number(rawCount) : null
+  return {
+    blob: await res.blob(),
+    filename: parseContentDispositionFilename(res.headers.get('Content-Disposition')),
+    count: parsedCount !== null && Number.isFinite(parsedCount) ? parsedCount : null,
+    truncated: res.headers.get('X-Audit-Export-Truncated') === 'true',
+  }
+}
+
 export async function request<T>(
   path: string,
   init: RequestInit = {},

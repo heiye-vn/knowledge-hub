@@ -508,7 +508,7 @@ export interface ViewTrendPoint {
   count: number
 }
 
-/** 审计日志（首页「近期操作记录」） */
+/** 审计日志（首页「近期操作记录」与管理员「审计日志」共用） */
 export interface AuditLogItem {
   id: string
   actorId: string
@@ -518,9 +518,32 @@ export interface AuditLogItem {
   targetId: string | null
   targetName: string | null
   detail: string | null
+  ip: string | null
+  userAgent: string | null
   createdAt: string
   /** 相关文档当前是否仍存在（false 时前端渲染为「已删除」不可点） */
   targetExists: boolean
+}
+
+export interface AuditLogFilterQuery {
+  action?: string
+  actorId?: string
+  targetId?: string
+  ip?: string
+  from?: string
+  to?: string
+}
+
+export interface AuditLogPageQuery extends AuditLogFilterQuery {
+  page?: number
+  pageSize?: number
+}
+
+export interface AuditLogPageResult {
+  items: AuditLogItem[]
+  total: number
+  page: number
+  pageSize: number
 }
 
 export interface CategoryNode {

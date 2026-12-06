@@ -22,6 +22,7 @@ const TeamsPage = lazy(() => import('./pages/admin/TeamsPage'))
 const ReviewsPage = lazy(() => import('./pages/admin/ReviewsPage'))
 const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage'))
 const BroadcastPage = lazy(() => import('./pages/admin/BroadcastPage'))
+const AuditLogsPage = lazy(() => import('./pages/admin/AuditLogsPage'))
 const FavoritesPage = lazy(() => import('./pages/FavoritesPage'))
 const DocumentVersionsPage = lazy(() => import('./pages/DocumentVersionsPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
@@ -199,6 +200,16 @@ export default function App() {
           element={
             isAdmin(user) ? (
               <BroadcastPage />
+            ) : (
+              <Navigate to="/dashboard" replace />
+            )
+          }
+        />
+        <Route
+          path="admin/audit-logs"
+          element={
+            isAdmin(user) ? (
+              <AuditLogsPage />
             ) : (
               <Navigate to="/dashboard" replace />
             )

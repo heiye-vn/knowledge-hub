@@ -1,7 +1,10 @@
-import { del, get, patch, post, put, request } from './client'
+import { del, get, patch, post, put, request, requestAuditExport } from './client'
 import type {
   AuthUser,
+  AuditLogFilterQuery,
   AuditLogItem,
+  AuditLogPageQuery,
+  AuditLogPageResult,
   CategoryNode,
   CategoryStatItem,
   ChatMessage,
@@ -433,7 +436,31 @@ export const indexingApi = {
   runPatrol: () => post<VisibilityPatrolResult>('/indexing/patrol/run'),
 }
 
+function buildAuditQueryString(
+  query: AuditLogPageQuery | AuditLogFilterQuery = {},
+): string {
+  const params = new URLSearchParams()
+  if (query.action?.trim()) params.set('action', query.action.trim())
+  if (query.actorId?.trim()) params.set('actorId', query.actorId.trim())
+  if (query.targetId?.trim()) params.set('targetId', query.targetId.trim())
+  if (query.ip?.trim()) params.set('ip', query.ip.trim())
+  if (query.from) params.set('from', query.from)
+  if (query.to) params.set('to', query.to)
+  if ('page' in query && query.page !== undefined) {
+    params.set('page', String(query.page))
+  }
+  if ('pageSize' in query && query.pageSize !== undefined) {
+    params.set('pageSize', String(query.pageSize))
+  }
+  const qs = params.toString()
+  return qs ? `?${qs}` : ''
+}
+
 /** 审计日志（首页「近期操作记录」；管理员看全部，普通用户只看自己的） */
 export const auditApi = {
   recent: (limit = 10) => get<AuditLogItem[]>(`/audit/logs?limit=${limit}`),
+  page: (query: AuditLogPageQuery = {}) =>
+    get<AuditLogPageResult>(`/audit/logs/page${buildAuditQueryString(query)}`),
+  exportCsv: (query: AuditLogFilterQuery = {}) =>
+    requestAuditExport(`/audit/logs/export${buildAuditQueryString(query)}`),
 }

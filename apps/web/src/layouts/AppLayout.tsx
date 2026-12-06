@@ -55,6 +55,8 @@ function resolveRouteMeta(pathname: string): RouteMeta {
     return { section: '系统管理', title: '分类管理' }
   if (pathname.startsWith('/admin/notifications'))
     return { section: '系统管理', title: '发送通知' }
+  if (pathname.startsWith('/admin/audit-logs'))
+    return { section: '系统管理', title: '审计日志' }
   return { section: '工作台', title: 'Knowledge Hub' }
 }
 
@@ -152,11 +154,18 @@ export default function AppLayout() {
       items.push({ key: '/admin/categories', label: '分类管理', icon: 'tag' })
     }
     if (isAdmin(user)) {
-      items.push({
-        key: '/admin/notifications',
-        label: '发送通知',
-        icon: 'publish',
-      })
+      items.push(
+        {
+          key: '/admin/notifications',
+          label: '发送通知',
+          icon: 'publish',
+        },
+        {
+          key: '/admin/audit-logs',
+          label: '审计日志',
+          icon: 'version',
+        },
+      )
     }
     return items
   }, [user])

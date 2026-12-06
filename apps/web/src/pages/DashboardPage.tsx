@@ -1,23 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  AuditOutlined,
-  CheckCircleOutlined,
-  CloseCircleOutlined,
-  CloudUploadOutlined,
   CommentOutlined,
-  DeleteOutlined,
-  EditOutlined,
   EyeOutlined,
-  FileAddOutlined,
   FileTextOutlined,
   FolderOutlined,
-  InboxOutlined,
   LikeOutlined,
   ReloadOutlined,
-  RollbackOutlined,
-  SwapOutlined,
   SyncOutlined,
 } from '@ant-design/icons'
 import {
@@ -48,6 +37,7 @@ import type {
   IndexOutboxStats,
   ViewTrendPoint,
 } from '../types'
+import { getAuditActionMeta } from '../constants/audit'
 import { displayName, formatTime, isAdmin, roleLabel } from '../utils'
 
 /** 分类环形图配色（承接深墨蓝 × 青铜金 × 克制语义色） */
@@ -61,25 +51,6 @@ const CHART_COLORS = [
   '#64748B',
   '#9A3412',
 ]
-
-/** 操作类型 → 中文标签 + 颜色 + 图标 */
-const ACTION_META: Record<
-  string,
-  { label: string; color: string; icon: ReactNode }
-> = {
-  create: { label: '创建文档', color: 'blue', icon: <FileAddOutlined /> },
-  update: { label: '更新文档', color: 'green', icon: <EditOutlined /> },
-  delete: { label: '删除文档', color: 'red', icon: <DeleteOutlined /> },
-  publish: { label: '发布文档', color: 'geekblue', icon: <CloudUploadOutlined /> },
-  'submit-review': { label: '提交审核', color: 'orange', icon: <AuditOutlined /> },
-  'withdraw-review': { label: '撤回提审', color: 'default', icon: <RollbackOutlined /> },
-  'save-draft': { label: '下架回草稿', color: 'orange', icon: <RollbackOutlined /> },
-  transfer: { label: '转移文档归属', color: 'purple', icon: <SwapOutlined /> },
-  archive: { label: '归档文档', color: 'default', icon: <InboxOutlined /> },
-  approve: { label: '审核通过', color: 'green', icon: <CheckCircleOutlined /> },
-  reject: { label: '审核驳回', color: 'red', icon: <CloseCircleOutlined /> },
-  admin_view_private: { label: '特权查阅私有文档', color: 'gold', icon: <EyeOutlined /> },
-}
 
 /** 文档分类占比环形图（ECharts，随容器尺寸自适应） */
 function CategoryDonut({
@@ -441,11 +412,7 @@ export default function DashboardPage() {
         dataIndex: 'action',
         width: 164,
         render: (action: string) => {
-          const meta = ACTION_META[action] ?? {
-            label: action,
-            color: 'default',
-            icon: null,
-          }
+          const meta = getAuditActionMeta(action)
           return (
             <Tag color={meta.color} icon={meta.icon} style={{ marginInlineEnd: 0 }}>
               {meta.label}
@@ -713,7 +680,17 @@ export default function DashboardPage() {
         </Card>
       ) : null}
 
-      <Card title="近期操作记录" className="kh-dash-card">
+      <Card
+        title="近期操作记录"
+        extra={
+          admin ? (
+            <Link to="/admin/audit-logs" className="kh-link-btn">
+              查看全部
+            </Link>
+          ) : undefined
+        }
+        className="kh-dash-card"
+      >
         <Table<AuditLogItem>
           rowKey="id"
           size="small"
