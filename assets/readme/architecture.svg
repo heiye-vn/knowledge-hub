@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="540" viewBox="0 0 1200 540"
+     role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Knowledge Hub 系统架构与四阶段知识链路图</title>
+  <desc id="arch-desc">展示 React 19 前端、NestJS 12 后端、文档摄取、审核建索、混合召回与 Agentic 问答四阶段流程，以及 PostgreSQL、Elasticsearch、Neo4j、Redis BullMQ、对象存储与大模型接口的协作关系。</desc>
+
+  <defs>
+    <clipPath id="card-left-clip"><rect x="0" y="0" width="468" height="104" rx="14"/></clipPath>
+    <clipPath id="card-right-clip"><rect x="638" y="0" width="482" height="104" rx="14"/></clipPath>
+  </defs>
+
+  <!-- 画布背景 -->
+  <rect x="1" y="1" width="1198" height="538" rx="20" fill="#F9F8F4" stroke="#E6E3D8" stroke-width="2"/>
+
+  <!-- 层 1：接入与核心服务 -->
+  <g id="layer-access" transform="translate(40 32)">
+    <!-- 前端工作台 -->
+    <rect x="0" y="0" width="468" height="104" rx="14" fill="#FFFFFF" stroke="#D5E2F5" stroke-width="1.8"/>
+    <rect x="0" y="0" width="468" height="7" fill="#2352A0" clip-path="url(#card-left-clip)"/>
+    <text x="24" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="22" font-weight="800" fill="#1B2A41">React 19 + Ant Design 6 工作台</text>
+    <text x="24" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">文档管理 · 全文检索 · AI 流式问答 · 知识图谱 · 审核与 RBAC</text>
+
+    <!-- REST + SSE 箭头 -->
+    <line x1="468" y1="52" x2="626" y2="52" stroke="#2352A0" stroke-width="2.5"/>
+    <polygon points="622,45 636,52 622,59" fill="#2352A0"/>
+    <rect x="492" y="24" width="118" height="24" rx="6" fill="#EEF3FA"/>
+    <text x="551" y="41" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#2352A0">REST + SSE</text>
+
+    <!-- NestJS 后端 -->
+    <rect x="638" y="0" width="482" height="104" rx="14" fill="#1B2A41"/>
+    <rect x="638" y="0" width="482" height="7" fill="#B08D4F" clip-path="url(#card-right-clip)"/>
+    <text x="662" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="22" font-weight="800" fill="#FFFFFF">NestJS 12 API 服务（原生 ESM）</text>
+    <text x="662" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#C5DCFF">JWT 双令牌 · RBAC 与审核域 SoD · 统一可见性口径</text>
+  </g>
+
+  <!-- 层 2：四阶段知识闭环 -->
+  <g id="layer-pipeline" transform="translate(40 172)">
+    <text x="0" y="0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="1" fill="#B08D4F">KNOWLEDGE PIPELINE · 四阶段核心业务链路</text>
+
+    <!-- 步骤 1 -->
+    <g transform="translate(0 18)">
+      <rect x="0" y="0" width="256" height="128" rx="12" fill="#FFFFFF" stroke="#E6E3D8" stroke-width="1.5"/>
+      <rect x="18" y="18" width="34" height="28" rx="7" fill="#EEF3FA"/>
+      <text x="35" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="800" fill="#2352A0">01</text>
+      <text x="64" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#1B2A41">文档摄取解析</text>
+      <text x="18" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">PDF / Office / MD / 图片</text>
+      <text x="18" y="102" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">MinerU &amp; VLM 异步解析</text>
+    </g>
+
+    <!-- 箭头 1→2 -->
+    <line x1="256" y1="82" x2="282" y2="82" stroke="#B08D4F" stroke-width="2.2"/>
+    <polygon points="278,76 288,82 278,88" fill="#B08D4F"/>
+
+    <!-- 步骤 2 -->
+    <g transform="translate(288 18)">
+      <rect x="0" y="0" width="256" height="128" rx="12" fill="#FFFFFF" stroke="#E6E3D8" stroke-width="1.5"/>
+      <rect x="18" y="18" width="34" height="28" rx="7" fill="#EEF3FA"/>
+      <text x="35" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="800" fill="#2352A0">02</text>
+      <text x="64" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#1B2A41">审核发布建索</text>
+      <text x="18" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">草稿→待审→发布 / 版本</text>
+      <text x="18" y="102" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">分块向量化 + 图谱抽取</text>
+    </g>
+
+    <!-- 箭头 2→3 -->
+    <line x1="544" y1="82" x2="570" y2="82" stroke="#B08D4F" stroke-width="2.2"/>
+    <polygon points="566,76 576,82 566,88" fill="#B08D4F"/>
+
+    <!-- 步骤 3 -->
+    <g transform="translate(576 18)">
+      <rect x="0" y="0" width="256" height="128" rx="12" fill="#EEF3FA" stroke="#C5DCFF" stroke-width="1.5"/>
+      <rect x="18" y="18" width="34" height="28" rx="7" fill="#2352A0"/>
+      <text x="35" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="800" fill="#FFFFFF">03</text>
+      <text x="64" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#1B2A41">权限混合召回</text>
+      <text x="18" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#1B3F7D">可见性过滤 + kNN/BM25</text>
+      <text x="18" y="102" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#1B3F7D">RRF 融合 · Rerank · 回查</text>
+    </g>
+
+    <!-- 箭头 3→4 -->
+    <line x1="832" y1="82" x2="858" y2="82" stroke="#B08D4F" stroke-width="2.2"/>
+    <polygon points="854,76 864,82 854,88" fill="#B08D4F"/>
+
+    <!-- 步骤 4 -->
+    <g transform="translate(864 18)">
+      <rect x="0" y="0" width="256" height="128" rx="12" fill="#F6EFE2" stroke="#E4D2AF" stroke-width="1.5"/>
+      <rect x="18" y="18" width="34" height="28" rx="7" fill="#B08D4F"/>
+      <text x="35" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="800" fill="#FFFFFF">04</text>
+      <text x="64" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="700" fill="#1B2A41">Agentic 溯源问答</text>
+      <text x="18" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A4A2C">意图路由 · 改写 · 联网兜底</text>
+      <text x="18" y="102" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A4A2C">Mem0 记忆 · [n] 切块定位</text>
+    </g>
+  </g>
+
+  <!-- 层 3：数据存储、异步补偿与 AI 基础设施 -->
+  <g id="layer-infra" transform="translate(40 364)">
+    <text x="0" y="0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="1" fill="#5A6577">STORAGE, ASYNC WORKER &amp; AI ENGINE · 数据与模型基础设施</text>
+
+    <g transform="translate(0 18)">
+      <!-- PG -->
+      <rect x="0" y="0" width="212" height="122" rx="12" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.4"/>
+      <text x="18" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="800" fill="#1B2A41">PostgreSQL 16</text>
+      <text x="18" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">元数据 / 正文分表</text>
+      <text x="18" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#2352A0">kh_index_outbox</text>
+
+      <!-- ES -->
+      <rect x="227" y="0" width="212" height="122" rx="12" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.4"/>
+      <text x="245" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="800" fill="#1B2A41">Elasticsearch</text>
+      <text x="245" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">IK 分词 + kNN 向量</text>
+      <text x="245" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#2352A0">kh_chunk / doc</text>
+
+      <!-- Neo4j -->
+      <rect x="454" y="0" width="212" height="122" rx="12" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.4"/>
+      <text x="472" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="800" fill="#1B2A41">Neo4j 图谱</text>
+      <text x="472" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">10 类实体 · 12 类关系</text>
+      <text x="472" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17" fill="#2352A0">子图展开与原文溯源</text>
+
+      <!-- Redis + BullMQ -->
+      <rect x="681" y="0" width="212" height="122" rx="12" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.4"/>
+      <text x="699" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="800" fill="#1B2A41">Redis + BullMQ</text>
+      <text x="699" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">导入 / 重建 / 建图</text>
+      <text x="699" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17" fill="#2352A0">指数退避 + Outbox 重试</text>
+
+      <!-- Storage + AI -->
+      <rect x="908" y="0" width="212" height="122" rx="12" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.4"/>
+      <text x="926" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="800" fill="#1B2A41">对象存储 &amp; AI</text>
+      <text x="926" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" fill="#5A6577">OSS / RustFS 双驱动</text>
+      <text x="926" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17" fill="#2352A0">OpenAI 兼容 · Langfuse</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="420" viewBox="0 0 1200 420"
+     role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">Knowledge Hub 企业级知识库与溯源 AI 问答工作台</title>
+  <desc id="hero-desc">Knowledge Hub 首页横幅：展示多格式文档入库、三级权限过滤、kNN 与 IK BM25 混合召回、Neo4j 知识图谱以及带原文引用标注的流式 AI 问答闭环。</desc>
+
+  <defs>
+    <linearGradient id="kh-brand-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2F66C4"/>
+      <stop offset="100%" stop-color="#1A3E82"/>
+    </linearGradient>
+    <linearGradient id="kh-brand-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F0C97A"/>
+      <stop offset="100%" stop-color="#C89B45"/>
+    </linearGradient>
+    <linearGradient id="kh-top-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1B2A41"/>
+      <stop offset="68%" stop-color="#2352A0"/>
+      <stop offset="100%" stop-color="#B08D4F"/>
+    </linearGradient>
+    <clipPath id="hero-clip">
+      <rect x="1" y="1" width="1198" height="418" rx="22"/>
+    </clipPath>
+  </defs>
+
+  <!-- 完整自备温润纸白背景，确保在 GitHub 明暗模式下均保持清晰对比 -->
+  <rect x="1" y="1" width="1198" height="418" rx="22" fill="#F9F8F4" stroke="#E6E3D8" stroke-width="2"/>
+  <rect x="1" y="1" width="1198" height="7" fill="url(#kh-top-bar)" clip-path="url(#hero-clip)"/>
+
+  <!-- 左侧：品牌标识、标题与核心价值主张 -->
+  <g id="hero-copy" transform="translate(56 46)">
+    <!-- 品牌徽标（源自 design/brand/kbase-mark.svg） -->
+    <g transform="scale(1.25)">
+      <rect x="0.75" y="0.75" width="38.5" height="38.5" rx="9.5" fill="url(#kh-brand-bg)" stroke="#DCE8FA" stroke-opacity="0.35" stroke-width="1.2"/>
+      <path d="M12.8 13.8 Q20 8.5 27.2 13.8" fill="none" stroke="#C5DCFF" stroke-width="1.8" stroke-linecap="round" opacity="0.8"/>
+      <circle cx="12.6" cy="14" r="2" fill="#C5DCFF"/>
+      <circle cx="27.4" cy="14" r="2" fill="#C5DCFF"/>
+      <circle cx="20" cy="10.8" r="3.1" fill="url(#kh-brand-gold)"/>
+      <path d="M9.4 18.6 C13.2 18.6 16.8 19.6 19.1 21.8 V30.4 C16.8 28.4 13.2 27.5 9.4 27.5 C8.9 27.5 8.6 27.1 8.6 26.6 V19.4 C8.6 18.9 8.9 18.6 9.4 18.6 Z" fill="#FFFFFF"/>
+      <path d="M30.6 18.6 C26.8 18.6 23.2 19.6 20.9 21.8 V30.4 C23.2 28.4 26.8 27.5 30.6 27.5 C31.1 27.5 31.4 27.1 31.4 26.6 V19.4 C31.4 18.9 31.1 18.6 30.6 18.6 Z" fill="#C5DCFF"/>
+    </g>
+
+    <text x="68" y="21" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="1.4" fill="#B08D4F">OPEN CODEX · ENTERPRISE RAG</text>
+    <text x="68" y="45" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="600" fill="#5A6577">私有知识库 · 混合检索 · 知识图谱 · 流式问答</text>
+
+    <!-- 主标题 -->
+    <text x="0" y="124" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="58" font-weight="800" letter-spacing="-0.8" fill="#1B2A41">Knowledge Hub</text>
+
+    <!-- 青铜金书扉点睛细线 + 中文副标题 -->
+    <rect x="0" y="155" width="52" height="3.5" rx="1.75" fill="#B08D4F"/>
+    <text x="68" y="164" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="24" font-weight="700" fill="#2352A0">企业级知识库与溯源 AI 问答工作台</text>
+
+    <!-- 核心价值两行说明 -->
+    <text x="0" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" fill="#374151">多格式文档解析、审核流转与三级权限控制一体化落地，</text>
+    <text x="0" y="244" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" fill="#374151">融合双路检索与 Neo4j 图谱，输出带 [n] 原文引用的可信回答。</text>
+
+    <!-- 技术栈元信息标签 -->
+    <g transform="translate(0 282)">
+      <rect x="0" y="0" width="124" height="38" rx="9" fill="#EEF3FA" stroke="#D5E2F5" stroke-width="1.2"/>
+      <text x="62" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#1B3F7D">NestJS 12</text>
+
+      <rect x="136" y="0" width="112" height="38" rx="9" fill="#EEF3FA" stroke="#D5E2F5" stroke-width="1.2"/>
+      <text x="192" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#1B3F7D">React 19</text>
+
+      <rect x="260" y="0" width="118" height="38" rx="9" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.2"/>
+      <text x="319" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#1B2A41">ES 8.17</text>
+
+      <rect x="390" y="0" width="96" height="38" rx="9" fill="#F3F1EA" stroke="#E2DEC9" stroke-width="1.2"/>
+      <text x="438" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#1B2A41">Neo4j</text>
+
+      <rect x="498" y="0" width="118" height="38" rx="9" fill="#F6EFE2" stroke="#E6D5B4" stroke-width="1.2"/>
+      <text x="557" y="25" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="17" font-weight="600" fill="#8C6B32">PG 16</text>
+    </g>
+  </g>
+
+  <!-- 右侧：项目原生知识闭环标本（摄取 → 权限检索 → 溯源回答） -->
+  <g id="hero-proof-specimen" transform="translate(716 42)">
+    <rect x="0" y="0" width="432" height="338" rx="16" fill="#FFFFFF" stroke="#E6E3D8" stroke-width="1.6"/>
+    <!-- 顶部深墨蓝标头 -->
+    <path d="M0 16 Q0 0 16 0 H416 Q432 0 432 16 V46 H0 Z" fill="#1B2A41"/>
+    <circle cx="24" cy="23" r="5" fill="#F0C97A"/>
+    <circle cx="42" cy="23" r="5" fill="#C5DCFF" opacity="0.75"/>
+    <text x="62" y="29" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" fill="#F9F8F4">RAG · GRAPH · CITATION FLOW</text>
+
+    <!-- 阶段 1：文档入库与可见性 -->
+    <g transform="translate(20 64)">
+      <rect x="0" y="0" width="392" height="68" rx="10" fill="#F9F8F4" stroke="#E6E3D8" stroke-width="1.2"/>
+      <rect x="0" y="0" width="5" height="68" rx="2.5" fill="#2352A0"/>
+      <text x="18" y="26" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19" font-weight="700" fill="#1B2A41">多格式文档解析 &amp; 审核发布</text>
+      <text x="18" y="52" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" fill="#5A6577">PDF · DOCX · PPTX · XLSX · MD · VLM</text>
+    </g>
+
+    <!-- 连接箭头 1 -->
+    <path d="M216 132 V154" stroke="#B08D4F" stroke-width="2" stroke-dasharray="4 3"/>
+    <polygon points="210,148 222,148 216,156" fill="#B08D4F"/>
+
+    <!-- 阶段 2：双路混合召回 + 知识图谱 -->
+    <g transform="translate(20 156)">
+      <rect x="0" y="0" width="392" height="72" rx="10" fill="#EEF3FA" stroke="#C5DCFF" stroke-width="1.2"/>
+      <rect x="0" y="0" width="5" height="72" rx="2.5" fill="#B08D4F"/>
+      <text x="18" y="27" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19" font-weight="700" fill="#1B2A41">权限过滤 → 双路召回 + 图谱</text>
+      <text x="18" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="600" fill="#2352A0">kNN 向量 · IK BM25 · Neo4j → RRF &amp; Rerank</text>
+    </g>
+
+    <!-- 连接箭头 2 -->
+    <path d="M216 228 V250" stroke="#B08D4F" stroke-width="2" stroke-dasharray="4 3"/>
+    <polygon points="210,244 222,244 216,252" fill="#B08D4F"/>
+
+    <!-- 阶段 3：溯源问答输出卡 -->
+    <g transform="translate(20 252)">
+      <rect x="0" y="0" width="392" height="68" rx="10" fill="#F6EFE2" stroke="#E4D2AF" stroke-width="1.2"/>
+      <text x="18" y="27" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19" font-weight="700" fill="#1B2A41">流式 AI 回答 · 逐句原文溯源</text>
+      <!-- 模拟行内引用徽章 [1] [2] -->
+      <rect x="18" y="38" width="36" height="22" rx="5" fill="#2352A0"/>
+      <text x="36" y="54" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#FFFFFF">[1]</text>
+      <rect x="62" y="38" width="36" height="22" rx="5" fill="#2352A0"/>
+      <text x="80" y="54" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="700" fill="#FFFFFF">[2]</text>
+      <text x="110" y="54" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="17" fill="#5A6577">切块定位 · 公开/团队/个人隔离</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="116" viewBox="0 0 1200 116"
+     role="img" aria-labelledby="s1-title s1-desc">
+  <title id="s1-title">01 核心工作台与真实界面</title>
+  <desc id="s1-desc">章节标题：展示 Knowledge Hub 的 AI 智能问答、文档管理、知识图谱、全文搜索与审核工作台真实界面。</desc>
+  <rect x="1" y="1" width="1198" height="114" rx="16" fill="#F9F8F4" stroke="#E6E3D8" stroke-width="1.6"/>
+  <rect x="28" y="24" width="66" height="68" rx="12" fill="#1B2A41"/>
+  <text x="61" y="68" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="30" font-weight="800" fill="#F0C97A">01</text>
+  <text x="118" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="38" font-weight="800" fill="#1B2A41">核心工作台与真实界面</text>
+  <rect x="118" y="83" width="40" height="3.5" rx="1.75" fill="#B08D4F"/>
+  <text x="170" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19" fill="#5A6577">从多格式文档入库、混合搜索、Neo4j 图谱到带 [n] 引用溯源的流式 AI 问答</text>
+</svg>

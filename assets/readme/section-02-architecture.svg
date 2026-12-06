@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="116" viewBox="0 0 1200 116"
+     role="img" aria-labelledby="s2-title s2-desc">
+  <title id="s2-title">02 系统架构与核心链路</title>
+  <desc id="s2-desc">章节标题：展示 Knowledge Hub 的前后端架构、四阶段知识链路、多存储引擎与索引补偿机制。</desc>
+  <rect x="1" y="1" width="1198" height="114" rx="16" fill="#F9F8F4" stroke="#E6E3D8" stroke-width="1.6"/>
+  <rect x="28" y="24" width="66" height="68" rx="12" fill="#2352A0"/>
+  <text x="61" y="68" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="30" font-weight="800" fill="#FFFFFF">02</text>
+  <text x="118" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="38" font-weight="800" fill="#1B2A41">系统架构与核心链路</text>
+  <rect x="118" y="83" width="40" height="3.5" rx="1.75" fill="#B08D4F"/>
+  <text x="170" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19" fill="#5A6577">元数据与正文分表单事务 · 应用层 RRF 双路融合 · kh_index_outbox 异步补偿</text>
+</svg>
