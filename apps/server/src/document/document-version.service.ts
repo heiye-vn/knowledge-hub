@@ -9,7 +9,7 @@ import { EntityManager } from 'typeorm';
 import { nextSnowflakeId } from '../common/snowflake-id.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { canWriteDocument, isAdminPrivilegeRead } from './document-access.js';
+import { canEditDocumentContent } from './document-access.js';
 import { DocumentEntity } from './entities/document.entity.js';
 import { DocumentVersionEntity } from './entities/document-version.entity.js';
 
@@ -70,7 +70,7 @@ export class DocumentVersionService {
 
   /** 版本列表只给元数据，正文按需单独拉取 */
   async list(documentId: string, user: AuthUser): Promise<VersionSummary[]> {
-    await this.requireWriter(documentId, user);
+    await this.requireAuthor(documentId, user);
     const rows = await this.em.find(DocumentVersionEntity, {
       where: { documentId },
       select: {
@@ -100,31 +100,21 @@ export class DocumentVersionService {
     versionId: string,
     user: AuthUser,
   ): Promise<DocumentVersionEntity> {
-    const doc = await this.requireWriter(documentId, user);
+    await this.requireAuthor(documentId, user);
     const row = await this.em.findOne(DocumentVersionEntity, {
       where: { id: versionId, documentId },
     });
     if (!row) throw new NotFoundException('版本不存在');
-    if (isAdminPrivilegeRead(doc, user)) {
-      this.audit?.record({
-        actor: user,
-        action: 'admin_view_private',
-        targetType: 'document',
-        targetId: doc.id,
-        targetName: doc.title,
-        detail: `管理端查看私有文档历史版本 v${row.version}`,
-      });
-    }
     return row;
   }
 
-  private async requireWriter(documentId: string, user: AuthUser) {
+  private async requireAuthor(documentId: string, user: AuthUser) {
     const doc = await this.em.findOne(DocumentEntity, {
       where: { id: documentId, deleted: false },
     });
     if (!doc) throw new NotFoundException('文档不存在');
-    if (!canWriteDocument(doc, user)) {
-      throw new ForbiddenException('只有作者或管理员可以查看版本');
+    if (!canEditDocumentContent(doc, user)) {
+      throw new ForbiddenException('只有文档作者可以查看历史版本');
     }
     return doc;
   }

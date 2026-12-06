@@ -289,11 +289,10 @@ export class ReviewScopeService {
   }
 
   /**
-   * 判定登录用户是否可以审核指定文档：
-   * 1. 硬禁止自审（含 ROLE_ADMIN）：doc.authorId === actor.userId 一律拒绝
-   * 2. 非 ROLE_ADMIN 且非 ROLE_REVIEWER 拒绝
-   * 3. ROLE_ADMIN 放行（非自审）
-   * 4. ROLE_REVIEWER 必须命中其展开后的团队或分类范围
+   * 判定登录用户是否可以审核指定文档（严格职责分离 SoD）：
+   * 1. 硬禁止自审：doc.authorId === actor.userId 一律拒绝
+   * 2. 仅认 ROLE_REVIEWER（剥离 ROLE_ADMIN 默认审核豁免）
+   * 3. 必须命中其展开后的团队或分类审核范围
    */
   async canReviewDocument(
     doc: ReviewableDocRef,
@@ -305,14 +304,8 @@ export class ReviewScopeService {
     }
 
     const roles = actor.roles ?? [];
-    const isAdmin = roles.includes(RoleCode.ADMIN);
-    const isReviewer = roles.includes(RoleCode.REVIEWER);
-
-    if (!isAdmin && !isReviewer) {
+    if (!roles.includes(RoleCode.REVIEWER)) {
       return { allowed: false, reason: 'not_reviewer' };
-    }
-    if (isAdmin) {
-      return { allowed: true };
     }
 
     const scope = preExpandedScope ?? (await this.expandUserScope(actor.userId));

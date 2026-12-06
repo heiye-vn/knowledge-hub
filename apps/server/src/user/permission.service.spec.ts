@@ -132,7 +132,7 @@ describe('PermissionService 权限码合并', () => {
     expect(codes).toContain('document:create');
   });
 
-  it('管理员追加通配符与常量池', async () => {
+  it('管理员追加通配符与常量池（SoD：不包含 document:review）', async () => {
     const svc = makeService({
       permRepo: { find: async () => [], count: async () => 0, create: (d: unknown) => d, save: async (d: unknown) => d },
       userPermRepo: {
@@ -147,5 +147,6 @@ describe('PermissionService 权限码合并', () => {
     const codes = await svc.getUserPermissionCodes('admin', [RoleCode.ADMIN]);
     expect(codes).toContain(PERMISSION_WILDCARD);
     expect(codes).toContain('system:user');
+    expect(codes).not.toContain('document:review');
   });
 });

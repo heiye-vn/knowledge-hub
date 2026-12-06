@@ -3,7 +3,7 @@ import type { AuthUser } from '../auth/auth-user.interface.js';
 import { DocumentStatus } from './document-status.js';
 import type { DocumentEntity } from './entities/document.entity.js';
 
-/** 权限语义：retrieve（RAG/ES/KG 检索零豁免） | manage（管理端/审核阅览） */
+/** 权限语义：retrieve（RAG/ES/KG 检索零豁免） | manage（日常工作台与审核内容阅览，管理员同样无正文豁免） */
 export type DocumentAccessPurpose = 'retrieve' | 'manage';
 
 /** 当前用户可读文档作用域 */
@@ -23,10 +23,25 @@ export type ReadableDocRef = Pick<
   'authorId' | 'teamId' | 'isPublic' | 'status'
 > & { categoryId?: string | null };
 
+/** 是否具备系统管理员角色（仅用于系统治理、全库元数据视角与生命周期合规动作） */
+export function isAdminUser(
+  user?: Pick<AuthUser, 'roles'> | null,
+): boolean {
+  return Boolean(user?.roles?.includes(RoleCode.ADMIN));
+}
+
+/** 是否具备专职文档审核员角色（严格职责分离：不再包含 ROLE_ADMIN） */
+export function isReviewerUser(
+  user?: Pick<AuthUser, 'roles'> | null,
+): boolean {
+  return Boolean(user?.roles?.includes(RoleCode.REVIEWER));
+}
+
 /**
- * 构建文档访问作用域：
- * - purpose = 'retrieve'（默认安全）：彻底取消全部角色豁免，防止私有文档通过检索/问答泄露；
- * - purpose = 'manage'：管理员 unrestricted=true（配合调用端强制审计）；审核员仅额外放行其负责范围内的待审/已发布文档。
+ * 构建文档内容访问作用域（职责分离 SoD）：
+ * - purpose = 'retrieve'（默认安全）：彻底取消全部角色豁免，防止私有文档通过检索/问答/图谱泄露；
+ * - purpose = 'manage'：管理员不再享有 unrestricted 正文豁免（与日常检索口径一致）；
+ *   仅 ROLE_REVIEWER 额外放行其负责团队/分类范围内的待审与已发布文档（用于审核正文）。
  */
 export function accessFromUser(
   user: AuthUser,
@@ -36,14 +51,6 @@ export function accessFromUser(
   if (purpose === 'retrieve') {
     return {
       unrestricted: false,
-      userId: user.userId,
-      teamIds: user.teamIds ?? [],
-    };
-  }
-
-  if (roles.includes(RoleCode.ADMIN)) {
-    return {
-      unrestricted: true,
       userId: user.userId,
       teamIds: user.teamIds ?? [],
     };
@@ -89,22 +96,36 @@ export function canReadDocument(
 }
 
 /**
- * 判定本次管理端查阅是否属于「管理员特权查阅私有内容」：
- * 若按 retrieve 常规权限无法读取，但凭借 ROLE_ADMIN unrestricted=true 放行，则必须写入审计日志。
+ * 能否读取文档正文、切块、源文件、内嵌资源、审核记录与互动评论。
+ * 遵循 SoD：ROLE_ADMIN 不能越权读取他人私有/非同团队/未发布正文。
  */
-export function isAdminPrivilegeRead(
+export function canReadDocumentContent(
   doc: ReadableDocRef,
-  user?: AuthUser,
+  user: AuthUser,
 ): boolean {
-  if (!user || !user.roles?.includes(RoleCode.ADMIN)) return false;
-  return !canReadDocument(doc, accessFromUser(user, 'retrieve'));
+  return canReadDocument(doc, accessFromUser(user, 'manage'));
 }
 
-export function canWriteDocument(
+/**
+ * 能否编辑文档正文、发布/提审、查看与回滚历史版本、管理公开分享链接。
+ * 遵循 SoD：仅文档作者本人可执行，系统管理员不再默认充当业务文档编辑者。
+ */
+export function canEditDocumentContent(
   doc: Pick<DocumentEntity, 'authorId'>,
   user: AuthUser,
 ): boolean {
-  if (user.roles?.includes(RoleCode.ADMIN)) return true;
+  return Boolean(doc.authorId && doc.authorId === user.userId);
+}
+
+/**
+ * 能否执行文档生命周期与合规治理动作（下架回草稿 / 归档 / 删除 / 撤回提审）。
+ * 允许作者本人，以及具备 ROLE_ADMIN 的平台治理管理员（操作留审计日志，不暴露正文）。
+ */
+export function canManageDocumentLifecycle(
+  doc: Pick<DocumentEntity, 'authorId'>,
+  user: AuthUser,
+): boolean {
+  if (isAdminUser(user)) return true;
   return Boolean(doc.authorId && doc.authorId === user.userId);
 }
 

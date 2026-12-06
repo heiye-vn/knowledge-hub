@@ -756,12 +756,23 @@ describe('DocumentService 可见性与写权限守卫（Task 3）', () => {
     await expect(service.remove('1001', otherUser)).rejects.toThrow(ForbiddenException);
   });
 
-  it('assertWritable: 作者本人或管理员放行写操作', async () => {
-    const doc = { id: '1001', authorId: 'u1', status: Status.Draft, isPublic: false } as unknown as DocumentEntity;
-    const { service } = makeService(doc);
+  it('assertContentEditable / assertLifecycleManageable: 作者本人放行全部操作；系统管理员禁止编辑/发布他人文档，仅允许下架/归档/删除生命周期治理', async () => {
+    const draftDoc = { id: '1001', authorId: 'u1', status: Status.Draft, isPublic: false } as unknown as DocumentEntity;
+    const { service: draftService } = makeService(draftDoc);
 
-    await expect(service.update('1001', { title: '新标题' }, authorUser)).resolves.toBeDefined();
-    await expect(service.update('1001', { title: '管理员修改' }, adminUser)).resolves.toBeDefined();
+    await expect(draftService.update('1001', { title: '新标题' }, authorUser)).resolves.toBeDefined();
+    await expect(draftService.update('1001', { title: '管理员越权修改' }, adminUser)).rejects.toThrow(ForbiddenException);
+    await expect(draftService.publish('1001', adminUser)).rejects.toThrow(ForbiddenException);
+    await expect(draftService.submitForReview('1001', adminUser)).rejects.toThrow(ForbiddenException);
+    await expect(draftService.remove('1001', adminUser)).resolves.toMatchObject({ id: '1001', deleted: true });
+
+    const pubDoc = { id: '1002', authorId: 'u1', status: Status.Published, isPublic: false } as unknown as DocumentEntity;
+    const { service: pubService } = makeService(pubDoc);
+    await expect(pubService.saveAsDraft('1002', adminUser)).resolves.toMatchObject({ status: Status.Draft });
+
+    const pubDoc2 = { id: '1003', authorId: 'u1', status: Status.Published, isPublic: false } as unknown as DocumentEntity;
+    const { service: pubService2 } = makeService(pubDoc2);
+    await expect(pubService2.archive('1003', adminUser)).resolves.toMatchObject({ status: Status.Archived });
   });
 
   it('update: 已发布文档仅改可见性时触发索引同步', async () => {
@@ -1260,16 +1271,7 @@ describe('DocumentService T5 审核范围、防自审与提审通知', () => {
     ).rejects.toThrow(new ForbiddenException('不允许审核自己提交的文档'));
   });
 
-  it('管理员 listReviewTasks 标记 unassigned 与 isSelfAuthored；审核员待审数按范围过滤', async () => {
-    const doc1 = {
-      ...makeDoc(Status.PendingReview),
-      id: '1001',
-      title: '制度文档',
-      authorId: 'admin-1',
-      teamId: 't1',
-      categoryId: 'c1',
-      deleted: false,
-    } as unknown as DocumentEntity;
+  it('纯 ROLE_ADMIN 调 listReviewTasks / getPendingReviewCount 拿到空范围；ROLE_REVIEWER 按审核范围过滤', async () => {
     const doc2 = {
       ...makeDoc(Status.PendingReview),
       id: '1002',
@@ -1286,32 +1288,29 @@ describe('DocumentService T5 审核范围、防自审与提审通知', () => {
         categoryIds: ['c2'],
         isEmpty: false,
       })),
-      findMatchedReviewerIdsForDocs: vi.fn(
-        async () =>
-          new Map<string, string[]>([
-            ['1001', []],
-            ['1002', ['rev-2']],
-          ]),
-      ),
     };
 
-    const { service, em, reviewService } = makeService(doc1, { reviewScope });
-    reviewService.listTasks = vi.fn(async () => ({
-      items: [
-        { id: 'r1', documentId: '1001', reviewResult: null, beforeStatus: 0 },
-        { id: 'r2', documentId: '1002', reviewResult: null, beforeStatus: 0 },
-      ],
-      total: 2,
-      page: 1,
-      pageSize: 20,
-    })) as never;
+    const { service, em, reviewService } = makeService(doc2, { reviewScope });
+    reviewService.listTasks = vi.fn(async (_q, scopeFilter) => {
+      if (!scopeFilter?.teamIds?.length && !scopeFilter?.categoryIds?.length) {
+        return { items: [], total: 0, page: 1, pageSize: 20 };
+      }
+      return {
+        items: [
+          { id: 'r2', documentId: '1002', reviewResult: null, beforeStatus: 0 },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      };
+    }) as never;
     em.find = async (entity: unknown) => {
       const name = (entity as { name?: string })?.name;
-      if (name === 'DocumentEntity') return [doc1, doc2];
+      if (name === 'DocumentEntity') return [doc2];
       return [];
     };
 
-    const adminList = await service.listReviewTasks(
+    const pureAdminList = await service.listReviewTasks(
       { status: 'pending' },
       {
         userId: 'admin-1',
@@ -1321,14 +1320,25 @@ describe('DocumentService T5 审核范围、防自审与提审通知', () => {
         teamIds: [],
       },
     );
-    expect(adminList.items[0]).toMatchObject({
-      id: 'r1',
-      unassigned: true,
-      isSelfAuthored: true,
-    });
-    expect(adminList.items[1]).toMatchObject({
+    expect(pureAdminList.items).toEqual([]);
+    expect(reviewService.listTasks).toHaveBeenCalledWith(
+      { status: 'pending' },
+      { teamIds: [], categoryIds: [] },
+    );
+
+    const reviewerList = await service.listReviewTasks(
+      { status: 'pending' },
+      {
+        userId: 'rev-2',
+        username: 'rev2',
+        roles: [RoleCode.REVIEWER],
+        permissions: [],
+        teamIds: [],
+      },
+    );
+    expect(reviewerList.items).toHaveLength(1);
+    expect(reviewerList.items[0]).toMatchObject({
       id: 'r2',
-      unassigned: false,
       isSelfAuthored: false,
     });
 
@@ -1340,7 +1350,6 @@ describe('DocumentService T5 审核范围、防自审与提审通知', () => {
       teamIds: [],
     });
     expect(reviewService.getPendingCount).toHaveBeenCalledWith({
-      unrestricted: false,
       teamIds: ['t2'],
       categoryIds: ['c2'],
       excludeAuthorId: 'rev-2',
@@ -1408,7 +1417,7 @@ describe('DocumentService T5 审核范围、防自审与提审通知', () => {
   });
 });
 
-describe('DocumentService T6 管理员特权查阅私有文档审计（findOne / listChunks）', () => {
+describe('DocumentService SoD 严苛内容隔离与全库治理（findOne / listChunks / findAll / transferOwnership）', () => {
   const adminActor = {
     userId: 'admin-1',
     username: 'admin',
@@ -1417,7 +1426,15 @@ describe('DocumentService T6 管理员特权查阅私有文档审计（findOne /
     teamIds: ['team-a'],
   };
 
-  it('findOne(withContent=true) 与 listChunks 在管理员查阅他人私有文档时写入 admin_view_private', async () => {
+  const normalActor = {
+    userId: 'u-normal',
+    username: 'lisi',
+    roles: [RoleCode.USER],
+    permissions: ['document:list'],
+    teamIds: ['team-b'],
+  };
+
+  it('系统管理员直接访问他人私有文档的详情、切块与审核历史一律返回 403 Forbidden', async () => {
     const privateDoc = {
       id: '3001',
       title: '机密薪酬制度',
@@ -1428,70 +1445,23 @@ describe('DocumentService T6 管理员特权查阅私有文档审计（findOne /
       deleted: false,
     } as unknown as DocumentEntity;
 
-    const auditRecord = vi.fn();
-    const em = {
-      findOne: vi.fn(async (_entity: unknown, opts?: { where?: Record<string, unknown> }) => {
-        if (opts?.where && 'documentId' in opts.where) {
-          return { documentId: '3001', content: '机密正文', version: 1 };
-        }
-        return privateDoc;
-      }),
-      find: vi.fn(async () => []),
-    };
-    const findByDocumentId = vi.fn().mockResolvedValue({
-      total: 1,
-      items: [
-        {
-          chunkId: 'c1',
-          chunkIndex: 0,
-          totalChunks: 1,
-          heading: '薪资',
-          content: '秘密条款',
-          charLength: 4,
-          indexedAt: '2026-11-29T10:00:00.000Z',
-        },
-      ],
-    });
+    const { service } = makeService(privateDoc);
 
-    const service = new DocumentService(
-      em as never,
-      {} as RagOrchestrator,
-      {} as SearchIndexService,
-      {} as never,
-      {} as DocumentReviewService,
-      {} as never,
-      {} as never,
-      categoryStub as never,
-      versionStub as never,
-      { record: auditRecord } as never,
-      { findByDocumentId } as never,
+    await expect(service.findOne('3001', true, adminActor)).rejects.toThrow(
+      ForbiddenException,
     );
-
-    await service.findOne('3001', true, adminActor);
-    expect(auditRecord).toHaveBeenCalledTimes(1);
-    expect(auditRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actor: adminActor,
-        action: 'admin_view_private',
-        targetId: '3001',
-        detail: '管理端查看私有文档详情',
-      }),
+    await expect(service.listChunks('3001', adminActor)).rejects.toThrow(
+      ForbiddenException,
     );
-
-    auditRecord.mockClear();
-    await service.listChunks('3001', adminActor);
-    expect(auditRecord).toHaveBeenCalledTimes(1);
-    expect(auditRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actor: adminActor,
-        action: 'admin_view_private',
-        targetId: '3001',
-        detail: '管理端查看私有文档切块',
-      }),
+    await expect(service.getCurrentReview('3001', adminActor)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(service.getReviewHistory('3001', adminActor)).rejects.toThrow(
+      ForbiddenException,
     );
   });
 
-  it('管理员查阅公开文档、所在团队已发布文档或自己创建的文档时不触发 admin_view_private', async () => {
+  it('系统管理员可读公开已发布文档、所在团队已发布文档及自己创建的草稿', async () => {
     const publicDoc = {
       id: '3002',
       title: '公开员工手册',
@@ -1512,31 +1482,170 @@ describe('DocumentService T6 管理员特权查阅私有文档审计（findOne /
     } as unknown as DocumentEntity;
 
     for (const target of [publicDoc, ownDraft]) {
-      const auditRecord = vi.fn();
-      const em = {
-        findOne: vi.fn(async (_entity: unknown, opts?: { where?: Record<string, unknown> }) => {
-          if (opts?.where && 'documentId' in opts.where) {
-            return { documentId: target.id, content: '正文', version: 1 };
-          }
-          return target;
-        }),
-        find: vi.fn(async () => []),
-      };
-      const service = new DocumentService(
-        em as never,
-        {} as RagOrchestrator,
-        {} as SearchIndexService,
-        {} as never,
-        {} as DocumentReviewService,
-        {} as never,
-        {} as never,
-        categoryStub as never,
-        versionStub as never,
-        { record: auditRecord } as never,
-      );
-      await service.findOne(target.id, true, adminActor);
-      expect(auditRecord).not.toHaveBeenCalled();
+      const { service } = makeService(target);
+      await expect(service.findOne(target.id, true, adminActor)).resolves.toMatchObject({
+        id: target.id,
+        content: '正文内容',
+      });
     }
+  });
+
+  it('findAll：非管理员传 adminView=true 抛 403；管理员默认走可见性过滤，开启 adminView=true 跳过过滤并标记 contentReadable', async () => {
+    const docs = [
+      {
+        id: '4001',
+        title: '他人私有文档',
+        authorId: 'u-other',
+        teamId: null,
+        isPublic: false,
+        status: Status.Published,
+      },
+      {
+        id: '4002',
+        title: '公开制度',
+        authorId: 'u-other',
+        teamId: null,
+        isPublic: true,
+        status: Status.Published,
+      },
+    ];
+
+    const andWhereCalls: string[] = [];
+    const qb = {
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn((sql: string) => {
+        andWhereCalls.push(sql);
+        return qb;
+      }),
+      orderBy: vi.fn().mockReturnThis(),
+      skip: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      getManyAndCount: vi.fn(async () => [docs, docs.length]),
+    };
+
+    const em = {
+      createQueryBuilder: vi.fn(() => qb),
+      find: vi.fn(async () => []),
+    };
+
+    const service = new DocumentService(
+      em as never,
+      {} as RagOrchestrator,
+      {} as SearchIndexService,
+      {} as never,
+      {} as DocumentReviewService,
+      {} as never,
+      {} as never,
+      categoryStub as never,
+      versionStub as never,
+      { record: vi.fn() } as never,
+    );
+
+    // 非管理员禁止开启全库管理视角
+    await expect(
+      service.findAll({ adminView: true }, normalActor),
+    ).rejects.toThrow(ForbiddenException);
+
+    // 管理员默认日常视角：必须追加业务可见性 WHERE 条件
+    andWhereCalls.length = 0;
+    await service.findAll({}, adminActor);
+    expect(andWhereCalls.some((sql) => sql.includes('doc.author_id = :me'))).toBe(true);
+
+    // 管理员显式开启全库管理视角：不追加可见性过滤，但精确标记每条 contentReadable
+    andWhereCalls.length = 0;
+    const adminRes = await service.findAll({ adminView: true }, adminActor);
+    expect(andWhereCalls.some((sql) => sql.includes('doc.author_id = :me'))).toBe(false);
+    expect(adminRes.items[0].contentReadable).toBe(false);
+    expect(adminRes.items[1].contentReadable).toBe(true);
+  });
+
+  it('transferOwnership：仅管理员可转移归属，已发布文档自动同步可见性并写审计日志且不返回正文', async () => {
+    const privatePublished = {
+      id: '5001',
+      title: '离职员工私有文档',
+      authorId: 'u-old',
+      teamId: null,
+      isPublic: false,
+      status: Status.Published,
+      deleted: false,
+    } as unknown as DocumentEntity;
+
+    const auditRecord = vi.fn();
+    const syncSearch = vi.fn(async () => 1);
+    const syncRag = vi.fn(async () => 1);
+    const syncKg = vi.fn(async () => undefined);
+
+    const em = {
+      findOne: vi.fn(async (entity: unknown, opts?: { where?: Record<string, unknown> }) => {
+        const name = (entity as { name?: string })?.name;
+        if (name === 'UserEntity') {
+          if (opts?.where?.id === 'u-new') {
+            return { id: 'u-new', username: 'wangwu', realName: '王五', status: 1 };
+          }
+          if (opts?.where?.id === 'u-disabled') {
+            return { id: 'u-disabled', username: 'disabled', realName: '已离职', status: 0 };
+          }
+          return null;
+        }
+        return privatePublished;
+      }),
+      find: vi.fn(async () => [{ id: 'u-old', username: 'lisi', realName: '李四' }]),
+      save: vi.fn(async (d: DocumentEntity) => d),
+    };
+
+    const service = new DocumentService(
+      em as never,
+      { updateVisibility: syncRag } as unknown as RagOrchestrator,
+      { updateVisibility: syncSearch } as unknown as SearchIndexService,
+      {} as never,
+      {} as DocumentReviewService,
+      { updateVisibility: syncKg } as never,
+      { record: vi.fn() } as never,
+      categoryStub as never,
+      versionStub as never,
+      { record: auditRecord } as never,
+    );
+
+    // 非管理员拒绝
+    await expect(
+      service.transferOwnership('5001', { targetAuthorId: 'u-new' }, normalActor),
+    ).rejects.toThrow(ForbiddenException);
+
+    // 禁用目标用户拒绝
+    await expect(
+      service.transferOwnership('5001', { targetAuthorId: 'u-disabled' }, adminActor),
+    ).rejects.toThrow(BadRequestException);
+
+    // 正常转移归属
+    const res = await service.transferOwnership(
+      '5001',
+      { targetAuthorId: 'u-new', reason: '离职交接' },
+      adminActor,
+    );
+    expect(res).toEqual({
+      id: '5001',
+      title: '离职员工私有文档',
+      previousAuthorId: 'u-old',
+      authorId: 'u-new',
+      authorName: '王五',
+      status: Status.Published,
+    });
+    expect((res as Record<string, unknown>).content).toBeUndefined();
+    expect(syncSearch).toHaveBeenCalledWith('5001', {
+      isPublic: false,
+      teamId: null,
+      authorId: 'u-new',
+    });
+    expect(syncRag).toHaveBeenCalledTimes(1);
+    expect(syncKg).toHaveBeenCalledTimes(1);
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: adminActor,
+        action: 'transfer',
+        targetId: '5001',
+        detail: '转移归属：李四 → 王五（离职交接）',
+      }),
+    );
   });
 });
 

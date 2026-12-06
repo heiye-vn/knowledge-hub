@@ -15,6 +15,7 @@ import { TeamEntity } from '../team/entities/team.entity.js';
 import { CreateDocumentDto } from './dto/create-document.dto.js';
 import { UpdateDocumentDto } from './dto/update-document.dto.js';
 import { QueryDocumentDto } from './dto/query-document.dto.js';
+import type { TransferDocumentDto } from './dto/transfer-document.dto.js';
 import type {
   QueryReviewTasksDto,
   ReviewDecisionDto,
@@ -44,9 +45,10 @@ import { IndexOutboxService } from '../indexing/index-outbox.service.js';
 import { RoleCode } from '../common/constants/roles.js';
 import {
   accessFromUser,
-  canReadDocument,
-  canWriteDocument,
-  isAdminPrivilegeRead,
+  canEditDocumentContent,
+  canManageDocumentLifecycle,
+  canReadDocumentContent,
+  isAdminUser,
 } from './document-access.js';
 import { CategoryService } from './category.service.js';
 import { DocumentVersionService } from './document-version.service.js';
@@ -263,9 +265,16 @@ export class DocumentService implements OnModuleInit {
     return { missingChunks, missingKgDocs, backfilled: true };
   }
 
-  /** 写操作鉴权：仅作者本人或系统管理员可修改/发布/归档/删除文档 */
-  private assertWritable(doc: DocumentEntity, actor?: AuthUser) {
-    if (actor && !canWriteDocument(doc, actor)) {
+  /** 正文编辑/发布/提审鉴权：仅文档作者本人可执行（SoD：剥离管理员默认内容编辑权） */
+  private assertContentEditable(doc: DocumentEntity, actor?: AuthUser) {
+    if (actor && !canEditDocumentContent(doc, actor)) {
+      throw new ForbiddenException('只有文档作者可以执行此操作');
+    }
+  }
+
+  /** 生命周期治理鉴权：作者本人或系统管理员可执行下架/归档/删除/撤回提审 */
+  private assertLifecycleManageable(doc: DocumentEntity, actor?: AuthUser) {
+    if (actor && !canManageDocumentLifecycle(doc, actor)) {
       throw new ForbiddenException('无权修改该文档');
     }
   }
@@ -413,18 +422,26 @@ export class DocumentService implements OnModuleInit {
   /**
    * 分页查询文档列表（只返回 Postgres 元数据，不含正文）
    * 支持按标题模糊、分类 / 团队 / 作者 / 状态筛选
-   * 普通用户可见范围：自己写的 ∪ 已发布且公开 ∪ 已发布且所在团队；管理员/审核员不限制
+   * - 默认日常视角（adminView=false）：所有角色（含 ROLE_ADMIN）按日常业务可见范围过滤，
+   *   与全文搜索 / AI 问答 / 知识图谱保持口径一致（ROLE_REVIEWER 另含负责团队/分类的待审与已发布文档）；
+   * - 全库管理视角（adminView=true，仅 ROLE_ADMIN 可用）：展示全库文档元数据用于合规与生命周期治理，
+   *   每条附带 `contentReadable` 标识当前用户是否有权打开正文（他人私有文档为 false）。
    */
   async findAll(query: QueryDocumentDto, user?: AuthUser) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
+    const adminView = Boolean(query.adminView);
+
+    if (adminView && user && !isAdminUser(user)) {
+      throw new ForbiddenException('仅系统管理员可使用全库管理视角');
+    }
 
     // 默认排除已软删记录
     const qb = this.em
       .createQueryBuilder(DocumentEntity, 'doc')
       .where('doc.deleted = :deleted', { deleted: false });
 
-    if (user) {
+    if (user && !adminView) {
       this.applyVisibility(qb, user);
     }
 
@@ -473,6 +490,7 @@ export class DocumentService implements OnModuleInit {
           ? (authorNames.get(item.authorId) ?? null)
           : null,
         teamName: item.teamId ? (teamNames.get(item.teamId) ?? null) : null,
+        contentReadable: user ? canReadDocumentContent(item, user) : true,
       })),
       total,
       page,
@@ -481,8 +499,8 @@ export class DocumentService implements OnModuleInit {
   }
 
   /**
-   * 给 QueryBuilder 追加「当前用户可见文档」条件（与 findAll 完全一致）。
-   * 统计类接口必须复用，否则会通过数字泄露私有文档的存在。
+   * 给 QueryBuilder 追加「当前用户业务可见文档」条件。
+   * 管理员默认同样受日常业务可见性约束，仅在显式全库管理视角或全库运营统计中跳过。
    */
   private applyVisibility(
     qb: SelectQueryBuilder<DocumentEntity>,
@@ -530,21 +548,24 @@ export class DocumentService implements OnModuleInit {
   }
 
   /**
-   * 可见范围内的全库概览统计（首页 5 个统计卡）
-   *
-   * 与 statsByCategory 同口径：文档总数 = 各分类计数之和（含未分类），
-   * 浏览/点赞/评论为可见文档的列合计。
+   * 概览统计（首页 5 个统计卡）：
+   * - ROLE_ADMIN：保留全库运营指标统计（前端明确标注「全库运营统计」口径）；
+   * - 普通成员与审核员：仅统计本人可见范围文档，防止通过数字泄露私有文档存在。
    */
   async statsOverview(user: AuthUser): Promise<{
     documentCount: number;
     viewCount: number;
     likeCount: number;
     commentCount: number;
+    scope: 'all' | 'visible';
   }> {
     const qb = this.em
       .createQueryBuilder(DocumentEntity, 'doc')
       .where('doc.deleted = :deleted', { deleted: false });
-    this.applyVisibility(qb, user);
+    const adminScope = isAdminUser(user);
+    if (!adminScope) {
+      this.applyVisibility(qb, user);
+    }
 
     const raw = await qb
       .select('COUNT(*)', 'documentCount')
@@ -563,14 +584,14 @@ export class DocumentService implements OnModuleInit {
       viewCount: Number(raw?.viewCount ?? 0),
       likeCount: Number(raw?.likeCount ?? 0),
       commentCount: Number(raw?.commentCount ?? 0),
+      scope: adminScope ? 'all' : 'visible',
     };
   }
 
   /**
-   * 按分类统计可见文档数量（首页「文档分类占比」环形图）
-   *
-   * 可见性与 findAll 保持一致：普通用户只统计「自己的 ∪ 已发布且（公开或同团队）」，
-   * 避免通过统计数字泄露私有文档的存在。未分类文档归入 categoryId=null。
+   * 按分类统计文档数量（首页「文档分类占比」环形图）：
+   * - ROLE_ADMIN：全库运营统计；
+   * - 普通成员与审核员：本人可见范围统计。未分类文档归入 categoryId=null。
    */
   async statsByCategory(user: AuthUser) {
     const qb = this.em
@@ -579,7 +600,9 @@ export class DocumentService implements OnModuleInit {
       .addSelect('COUNT(*)', 'count')
       .where('doc.deleted = :deleted', { deleted: false });
 
-    this.applyVisibility(qb, user);
+    if (!isAdminUser(user)) {
+      this.applyVisibility(qb, user);
+    }
 
     const rows = await qb
       .groupBy('doc.category_id')
@@ -652,7 +675,7 @@ export class DocumentService implements OnModuleInit {
     if (!doc) {
       throw new NotFoundException(`Document ${id} not found`);
     }
-    if (user && !canReadDocument(doc, accessFromUser(user, 'manage'))) {
+    if (user && !canReadDocumentContent(doc, user)) {
       throw new ForbiddenException('无权查看该文档');
     }
 
@@ -674,16 +697,6 @@ export class DocumentService implements OnModuleInit {
     }
 
     const { content, version } = await this.loadContentRow(id);
-    if (user && isAdminPrivilegeRead(doc, user)) {
-      this.audit.record({
-        actor: user,
-        action: 'admin_view_private',
-        targetType: 'document',
-        targetId: doc.id,
-        targetName: doc.title,
-        detail: '管理端查看私有文档详情',
-      });
-    }
     return {
       ...doc,
       categoryName,
@@ -694,22 +707,12 @@ export class DocumentService implements OnModuleInit {
     };
   }
 
-  /** 查询文档在 ES kh_chunk 中的切块列表（排除向量，复用文档读取鉴权） */
+  /** 查询文档在 ES kh_chunk 中的切块列表（排除向量，复用文档正文读取鉴权） */
   async listChunks(
     id: string,
     user?: AuthUser,
   ): Promise<DocumentChunksResult> {
     const doc = await this.findOne(id, false, user);
-    if (user && isAdminPrivilegeRead(doc, user)) {
-      this.audit.record({
-        actor: user,
-        action: 'admin_view_private',
-        targetType: 'document',
-        targetId: doc.id,
-        targetName: doc.title,
-        detail: '管理端查看私有文档切块',
-      });
-    }
     if (doc.status !== DocumentStatus.Published || !this.vectorIndex) {
       return {
         documentId: doc.id,
@@ -806,7 +809,7 @@ export class DocumentService implements OnModuleInit {
     if (!doc) {
       throw new NotFoundException(`Document ${id} not found`);
     }
-    this.assertWritable(doc, actor);
+    this.assertContentEditable(doc, actor);
 
     if (dto.status !== undefined && dto.status !== doc.status) {
       throw new BadRequestException(
@@ -1029,7 +1032,7 @@ export class DocumentService implements OnModuleInit {
    */
   async publish(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    this.assertWritable(doc, actor);
+    this.assertContentEditable(doc, actor);
 
     if (doc.status === DocumentStatus.PendingReview) {
       throw new BadRequestException('文档审核中，请等待审核结果');
@@ -1066,7 +1069,7 @@ export class DocumentService implements OnModuleInit {
    */
   async submitForReview(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    this.assertWritable(doc, actor);
+    this.assertContentEditable(doc, actor);
     if (!canSubmitReview(doc.status)) {
       throw new BadRequestException('只有草稿或已发布状态的文档才能提交审核');
     }
@@ -1137,7 +1140,7 @@ export class DocumentService implements OnModuleInit {
         ? `新待审文档（暂无匹配审核人）：《${doc.title}》`
         : `待审核文档：《${doc.title}》`;
       const content = isFallback
-        ? '该文档未命中任何审核员的团队/分类审核范围，请管理员协调审核或分配审核范围。'
+        ? '该文档未命中任何审核员的团队/分类审核范围，请管理员前往用户管理为对应部门负责人分配审核员角色与审核范围。'
         : '您负责的团队/分类下有新文档提交审核，请及时前往审核工作台处理。';
 
       await Promise.all(
@@ -1161,7 +1164,7 @@ export class DocumentService implements OnModuleInit {
   }
 
   /**
-   * 审核权限校验（硬禁止自审 + 管理员放行 + 审核员按团队/分类范围匹配）
+   * 审核权限校验（硬禁止自审 + 仅认 ROLE_REVIEWER 且必须命中团队/分类审核范围）
    */
   private async assertCanReview(
     doc: ReviewableDocRef,
@@ -1184,9 +1187,7 @@ export class DocumentService implements OnModuleInit {
           if (doc.authorId != null && doc.authorId === authActor.userId) {
             return { allowed: false, reason: 'self_review' as const };
           }
-          const isAllowedRole =
-            authActor.roles?.includes(RoleCode.ADMIN) ||
-            authActor.roles?.includes(RoleCode.REVIEWER);
+          const isAllowedRole = authActor.roles?.includes(RoleCode.REVIEWER);
           return isAllowedRole
             ? { allowed: true }
             : { allowed: false, reason: 'not_reviewer' as const };
@@ -1332,7 +1333,7 @@ export class DocumentService implements OnModuleInit {
       if (!target) {
         throw new NotFoundException(`Document ${id} not found`);
       }
-      this.assertWritable(target, actor);
+      this.assertLifecycleManageable(target, actor);
       if (!canWithdrawReview(target.status)) {
         throw new BadRequestException('只有待审核状态的文档可以撤回提审');
       }
@@ -1352,12 +1353,14 @@ export class DocumentService implements OnModuleInit {
     );
 
     if (actor) {
+      const isAdminGovernance = doc.authorId !== actor.userId && isAdminUser(actor);
       this.audit.record({
         actor,
         action: 'withdraw-review',
         targetType: 'document',
         targetId: doc.id,
         targetName: doc.title,
+        detail: isAdminGovernance ? '管理员合规治理撤回提审' : undefined,
       });
     }
 
@@ -1368,34 +1371,30 @@ export class DocumentService implements OnModuleInit {
     };
   }
 
-  /** 构建审核列表/角标的可见范围过滤条件（管理员放行；审核员按团队/分类展开，待办排除自建文档） */
+  /** 构建审核列表/角标的可见范围过滤条件（严格职责分离：仅认 ROLE_REVIEWER 并按团队/分类展开，待办排除自建文档） */
   private async resolveReviewScopeFilter(
     user?: AuthUser,
     excludeSelf = true,
   ): Promise<ReviewTaskScopeFilter | undefined> {
     if (!user) return undefined;
-    if (user.roles?.includes(RoleCode.ADMIN)) {
-      return { unrestricted: true };
-    }
     if (!user.roles?.includes(RoleCode.REVIEWER) || !this.reviewScope) {
-      return { unrestricted: false, teamIds: [], categoryIds: [] };
+      return { teamIds: [], categoryIds: [] };
     }
     const expanded = await this.reviewScope.expandUserScope(user.userId);
     return {
-      unrestricted: false,
       teamIds: expanded.teamIds,
       categoryIds: expanded.categoryIds,
       excludeAuthorId: excludeSelf ? user.userId : undefined,
     };
   }
 
-  /** 待审核数量（工作台角标，按当前用户审核范围过滤） */
+  /** 待审核数量（工作台角标，按当前审核员范围过滤） */
   async getPendingReviewCount(user?: AuthUser): Promise<number> {
     const scopeFilter = await this.resolveReviewScopeFilter(user, true);
     return this.reviewService.getPendingCount(scopeFilter);
   }
 
-  /** 审核任务列表：关联补齐文档标题、作者、分类、团队、状态、自审与无审核人标记（防 N+1） */
+  /** 审核任务列表：关联补齐文档标题、作者、分类、团队、状态与自审标记（防 N+1） */
   async listReviewTasks(query: QueryReviewTasksDto, user?: AuthUser) {
     const isPendingQuery = !query.status || query.status === 'pending';
     const scopeFilter = await this.resolveReviewScopeFilter(
@@ -1411,25 +1410,17 @@ export class DocumentService implements OnModuleInit {
     });
     const docMap = new Map(docs.map((d) => [d.id, d]));
 
-    const activeDocs = docs.filter((d) => !d.deleted);
-    const isAdmin = user?.roles?.includes(RoleCode.ADMIN) ?? false;
-
-    const [authorNames, categoryNames, teamNames, matchedReviewerMap] =
-      await Promise.all([
-        this.authorNamesByIds(docs.map((d) => d.authorId)),
-        this.categories.namesByIds(docs.map((d) => d.categoryId)),
-        this.teamNamesByIds(docs.map((d) => d.teamId)),
-        isAdmin && isPendingQuery && this.reviewScope && activeDocs.length
-          ? this.reviewScope.findMatchedReviewerIdsForDocs(activeDocs)
-          : Promise.resolve(new Map<string, string[]>()),
-      ]);
+    const [authorNames, categoryNames, teamNames] = await Promise.all([
+      this.authorNamesByIds(docs.map((d) => d.authorId)),
+      this.categories.namesByIds(docs.map((d) => d.categoryId)),
+      this.teamNamesByIds(docs.map((d) => d.teamId)),
+    ]);
 
     return {
       ...page,
       items: page.items.map((item) => {
         const doc = docMap.get(item.documentId);
         const isDeleted = !doc || Boolean(doc.deleted);
-        const matched = doc ? matchedReviewerMap.get(doc.id) : undefined;
         return {
           ...item,
           documentTitle: doc?.title ?? null,
@@ -1447,73 +1438,160 @@ export class DocumentService implements OnModuleInit {
           isSelfAuthored: Boolean(
             user && doc?.authorId && doc.authorId === user.userId,
           ),
-          unassigned: Boolean(
-            isAdmin && isPendingQuery && !isDeleted && matched && matched.length === 0,
-          ),
+          unassigned: false,
         };
       }),
     };
   }
 
-  /** 当前待审任务（复用文档读取权限校验，防止越权窥探审核动态） */
+  /** 当前待审任务（复用文档正文读取权限校验，防止越权窥探审核动态） */
   async getCurrentReview(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    if (actor && !canReadDocument(doc, accessFromUser(actor, 'manage'))) {
+    if (actor && !canReadDocumentContent(doc, actor)) {
       throw new ForbiddenException('无权查看该文档');
     }
     return this.reviewService.getCurrentReview(id);
   }
 
-  /** 文档全部审核记录（复用文档读取权限校验） */
+  /** 文档全部审核记录（复用文档正文读取权限校验） */
   async getReviewHistory(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    if (actor && !canReadDocument(doc, accessFromUser(actor, 'manage'))) {
+    if (actor && !canReadDocumentContent(doc, actor)) {
       throw new ForbiddenException('无权查看该文档');
     }
     return this.reviewService.getReviewHistory(id);
   }
 
-  /** 归档：已发布 → 已归档（终态），清索引但保留正文 */
+  /** 归档：已发布 → 已归档（终态），清索引但保留正文（作者或管理员生命周期治理） */
   async archive(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    this.assertWritable(doc, actor);
+    this.assertLifecycleManageable(doc, actor);
     if (!canArchive(doc.status)) {
       throw new BadRequestException('只有已发布文档可以归档');
     }
 
     doc.status = DocumentStatus.Archived;
+    if (actor?.userId) doc.updateBy = actor.userId;
     const saved = await this.em.save(doc);
     const cleanup = await this.cleanupIndexes(id);
 
     this.logger.log(`文档已归档：documentId=${id}`);
 
     if (actor) {
+      const isAdminGovernance = doc.authorId !== actor.userId && isAdminUser(actor);
       this.audit.record({
         actor,
         action: 'archive',
         targetType: 'document',
         targetId: saved.id,
         targetName: saved.title,
+        detail: isAdminGovernance ? '管理员合规治理归档' : undefined,
       });
     }
     return { id: saved.id, status: saved.status, ...cleanup };
   }
 
-  /** 下架编辑：已发布 → 草稿，清索引后可改内容再重新提审 / 发布 */
+  /** 下架编辑：已发布 → 草稿，清索引后可改内容再重新提审 / 发布（作者或管理员合规下架） */
   async saveAsDraft(id: string, actor?: AuthUser) {
     const doc = await this.findActive(id);
-    this.assertWritable(doc, actor);
+    this.assertLifecycleManageable(doc, actor);
     if (!canSaveAsDraft(doc.status)) {
       throw new BadRequestException('只有已发布文档可以保存为草稿');
     }
 
     doc.status = DocumentStatus.Draft;
+    if (actor?.userId) doc.updateBy = actor.userId;
     const saved = await this.em.save(doc);
     const cleanup = await this.cleanupIndexes(id);
 
     this.logger.log(`文档已保存为草稿：documentId=${id}`);
 
+    if (actor) {
+      const isAdminGovernance = doc.authorId !== actor.userId && isAdminUser(actor);
+      this.audit.record({
+        actor,
+        action: 'save-draft',
+        targetType: 'document',
+        targetId: saved.id,
+        targetName: saved.title,
+        detail: isAdminGovernance ? '管理员合规治理下架回草稿' : '下架回草稿',
+      });
+    }
+
     return { id: saved.id, status: saved.status, ...cleanup };
+  }
+
+  /**
+   * 管理员转移文档归属（离职交接 / 合规治理）：
+   * - 仅 ROLE_ADMIN 可调用，不返回正文内容，严格隔离私有正文；
+   * - 若文档处于已发布状态，自动同步三套索引的 authorId 可见性字段；
+   * - 全程写入审计日志（action='transfer'）。
+   */
+  async transferOwnership(
+    id: string,
+    dto: TransferDocumentDto,
+    actor: AuthUser,
+  ) {
+    if (!isAdminUser(actor)) {
+      throw new ForbiddenException('仅系统管理员可转移文档归属');
+    }
+    const doc = await this.findActive(id);
+    const targetUser = await this.em.findOne(UserEntity, {
+      where: { id: dto.targetAuthorId, deleted: false },
+      select: { id: true, username: true, realName: true, status: true },
+    });
+    if (!targetUser) {
+      throw new NotFoundException('目标用户不存在');
+    }
+    if (targetUser.status !== 1) {
+      throw new BadRequestException('目标用户已禁用，无法接收文档归属');
+    }
+    if (doc.authorId === targetUser.id) {
+      throw new BadRequestException('文档当前已归属该用户，无需重复转移');
+    }
+
+    const previousAuthorId = doc.authorId ?? null;
+    const previousNames = previousAuthorId
+      ? await this.authorNamesByIds([previousAuthorId])
+      : new Map<string, string>();
+    const previousAuthorName = previousAuthorId
+      ? (previousNames.get(previousAuthorId) ?? previousAuthorId)
+      : '无';
+    const targetAuthorName = targetUser.realName?.trim() || targetUser.username;
+
+    doc.authorId = targetUser.id;
+    doc.updateBy = actor.userId;
+    const saved = await this.em.save(doc);
+
+    if (saved.status === DocumentStatus.Published) {
+      try {
+        await this.syncVisibility(saved);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(
+          `转移归属后可见性同步失败（已写入 outbox）：documentId=${saved.id}, ${message}`,
+        );
+      }
+    }
+
+    const reasonText = dto.reason?.trim();
+    this.audit.record({
+      actor,
+      action: 'transfer',
+      targetType: 'document',
+      targetId: saved.id,
+      targetName: saved.title,
+      detail: `转移归属：${previousAuthorName} → ${targetAuthorName}${reasonText ? `（${reasonText}）` : ''}`,
+    });
+
+    return {
+      id: saved.id,
+      title: saved.title,
+      previousAuthorId,
+      authorId: saved.authorId,
+      authorName: targetAuthorName,
+      status: saved.status,
+    };
   }
 
   /** 置为已发布并建索引（publish 的免审路径） */
@@ -1865,12 +1943,13 @@ export class DocumentService implements OnModuleInit {
     if (!doc) {
       throw new NotFoundException(`Document ${id} not found`);
     }
-    this.assertWritable(doc, actor);
+    this.assertLifecycleManageable(doc, actor);
     if (!canDeleteDocument(doc.status)) {
       throw new BadRequestException('文档正在审核中，请先撤回提审后再删除');
     }
 
     doc.deleted = true;
+    if (actor?.userId) doc.updateBy = actor.userId;
     await this.em.save(doc);
     // update 不走生命周期钩子，手动带 updatedAt
     await this.em.update(
@@ -1889,12 +1968,14 @@ export class DocumentService implements OnModuleInit {
           };
 
     if (actor) {
+      const isAdminGovernance = doc.authorId !== actor.userId && isAdminUser(actor);
       this.audit.record({
         actor,
         action: 'delete',
         targetType: 'document',
         targetId: id,
         targetName: doc.title,
+        detail: isAdminGovernance ? '管理员合规治理删除' : undefined,
       });
     }
     return { id, deleted: true, ...cleanup };

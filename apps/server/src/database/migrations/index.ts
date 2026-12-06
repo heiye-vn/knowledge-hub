@@ -7,6 +7,8 @@ import { ChatMemoryMirror1790000005000 } from './1790000005000-chat-memory-mirro
 import { Observability1790000006000 } from './1790000006000-observability.js';
 import { LlmUsage1790000007000 } from './1790000007000-llm-usage.js';
 import { ReviewScope1790000008000 } from './1790000008000-review-scope.js';
+import { SodStripAdminSeedReviewer1790000009000 } from './1790000009000-sod-strip-admin-seed-reviewer.js';
+import { SodStripAdminReviewPermission1790000010000 } from './1790000010000-sod-strip-admin-review-permission.js';
 
 /**
  * 迁移清单：新增迁移必须在此登记（运行时与 CLI 共用同一份列表），
@@ -22,4 +24,6 @@ export const MIGRATIONS = [
   Observability1790000006000,
   LlmUsage1790000007000,
   ReviewScope1790000008000,
+  SodStripAdminSeedReviewer1790000009000,
+  SodStripAdminReviewPermission1790000010000,
 ];

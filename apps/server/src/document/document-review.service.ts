@@ -24,11 +24,9 @@ function assertNumericDocumentId(documentId: string): void {
 }
 
 /**
- * 审核任务可见范围过滤条件（由 DocumentService 按当前用户展开后传入）
+ * 审核任务可见范围过滤条件（由 DocumentService 按当前审核员展开后传入，严格职责分离不再放行管理员全量）
  */
 export interface ReviewTaskScopeFilter {
-  /** 管理员放行全量（不限团队/分类） */
-  unrestricted?: boolean;
   /** 允许审核的团队 ID 集合 */
   teamIds?: string[];
   /** 允许审核的分类 ID 集合 */
@@ -194,7 +192,7 @@ export class DocumentReviewService {
 
   /** 待审数量（工作台角标，按审核员范围过滤） */
   async getPendingCount(scopeFilter?: ReviewTaskScopeFilter): Promise<number> {
-    if (!scopeFilter || scopeFilter.unrestricted) {
+    if (!scopeFilter) {
       return this.em.count(DocumentReviewEntity, {
         where: { reviewResult: IsNull() },
       });
@@ -246,7 +244,7 @@ export class DocumentReviewService {
   }
 
   private isEmptyScope(scopeFilter?: ReviewTaskScopeFilter): boolean {
-    if (!scopeFilter || scopeFilter.unrestricted) return false;
+    if (!scopeFilter) return false;
     return (
       !(scopeFilter.teamIds?.length) && !(scopeFilter.categoryIds?.length)
     );
@@ -256,7 +254,7 @@ export class DocumentReviewService {
     qb: SelectQueryBuilder<DocumentReviewEntity>,
     scopeFilter?: ReviewTaskScopeFilter,
   ): void {
-    if (!scopeFilter || scopeFilter.unrestricted) return;
+    if (!scopeFilter) return;
 
     const teamIds = scopeFilter.teamIds ?? [];
     const categoryIds = scopeFilter.categoryIds ?? [];

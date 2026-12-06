@@ -156,12 +156,11 @@ export class UserService {
       this.getRoleCodes(userId),
       this.teamService.listAccessibleTeamIds(userId),
     ]);
-    const isScopedReviewer =
-      roles.includes(RoleCode.REVIEWER) && !roles.includes(RoleCode.ADMIN);
+    const hasReviewerRole = roles.includes(RoleCode.REVIEWER);
 
     const [permissions, expandedReviewScope] = await Promise.all([
       this.permissionService.getUserPermissionCodes(userId, roles),
-      isScopedReviewer && this.reviewScopeService
+      hasReviewerRole && this.reviewScopeService
         ? this.reviewScopeService.expandUserScope(userId)
         : Promise.resolve(null),
     ]);

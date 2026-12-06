@@ -13,6 +13,7 @@ import { DocumentService } from './document.service.js';
 import { CreateDocumentDto } from './dto/create-document.dto.js';
 import { UpdateDocumentDto } from './dto/update-document.dto.js';
 import { QueryDocumentDto } from './dto/query-document.dto.js';
+import { TransferDocumentDto } from './dto/transfer-document.dto.js';
 import { ViewTrendQueryDto } from './dto/stats.dto.js';
 import {
   QueryReviewTasksDto,
@@ -28,11 +29,10 @@ import { DocumentSocialService } from './document-social.service.js';
 /**
  * 文档接口
  *
- * 鉴权约定（feat-v10 起）：全接口需登录（全局 JwtAuthGuard）；业务操作
- * 按权限码控制（`@RequirePermission`，管理员由 PermissionsGuard 短路）；
- * 审核工作台按角色语义保留 `@Roles`，**不叠加权限码**——叠加会让
- * RolesGuard 先拦掉非 REVIEWER 用户，权限码比对永远走不到，
- * 「给非审核员临时授 document:review」的路径被堵死（见 dev-notes/rbac.md）。
+ * 鉴权约定（feat-v10 起，SoD 职责分离重构）：全接口需登录（全局 JwtAuthGuard）；
+ * 业务操作按权限码控制（`@RequirePermission`，管理员由 PermissionsGuard 短路）；
+ * 审核工作台严格收紧为 `@Roles(RoleCode.REVIEWER)`（剥离 ROLE_ADMIN 默认审核权，
+ * 配合 review-scope 负责团队/分类且硬禁止自审）；离职交接转移归属接口为 `@Roles(RoleCode.ADMIN)`。
  */
 @Controller('documents')
 export class DocumentController {
@@ -53,9 +53,9 @@ export class DocumentController {
   // ⚠️ 必须注册在 @Get(':id') 之前，否则会被 :id 路由吃掉（Nest 按声明顺序匹配）
   // -------------------------------------------------------------------------
 
-  /** 审核任务列表（默认待办；status=pending|approved|rejected） */
+  /** 审核任务列表（仅 ROLE_REVIEWER；默认待办；status=pending|approved|rejected） */
   @Get('reviews/tasks')
-  @Roles(RoleCode.REVIEWER, RoleCode.ADMIN)
+  @Roles(RoleCode.REVIEWER)
   listReviewTasks(
     @Query() query: QueryReviewTasksDto,
     @CurrentUser() user: AuthUser,
@@ -63,16 +63,16 @@ export class DocumentController {
     return this.documentService.listReviewTasks(query, user);
   }
 
-  /** 待审核数量（工作台角标） */
+  /** 待审核数量（仅 ROLE_REVIEWER；工作台角标） */
   @Get('reviews/tasks/pending-count')
-  @Roles(RoleCode.REVIEWER, RoleCode.ADMIN)
+  @Roles(RoleCode.REVIEWER)
   pendingReviewCount(@CurrentUser() user: AuthUser) {
     return this.documentService.getPendingReviewCount(user);
   }
 
-  /** 审核通过：文档转已发布并建三条索引（审核人取自登录态） */
+  /** 审核通过（仅 ROLE_REVIEWER）：文档转已发布并建三条索引（审核人取自登录态） */
   @Post('reviews/tasks/:taskId/approve')
-  @Roles(RoleCode.REVIEWER, RoleCode.ADMIN)
+  @Roles(RoleCode.REVIEWER)
   approveReview(
     @Param('taskId') taskId: string,
     @Body() dto: ReviewDecisionDto,
@@ -81,9 +81,9 @@ export class DocumentController {
     return this.documentService.approveReview(taskId, dto, user);
   }
 
-  /** 审核驳回：文档回草稿，作者改稿后可再次提交（reviewComment 必填） */
+  /** 审核驳回（仅 ROLE_REVIEWER）：文档回草稿，作者改稿后可再次提交（reviewComment 必填） */
   @Post('reviews/tasks/:taskId/reject')
-  @Roles(RoleCode.REVIEWER, RoleCode.ADMIN)
+  @Roles(RoleCode.REVIEWER)
   rejectReview(
     @Param('taskId') taskId: string,
     @Body() dto: ReviewDecisionDto,
@@ -205,6 +205,17 @@ export class DocumentController {
   @RequirePermission('document:edit')
   saveAsDraft(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.documentService.saveAsDraft(id, user);
+  }
+
+  /** 管理员转移文档归属（离职交接 / 合规治理，不暴露正文；已发布文档自动同步三套索引可见性） */
+  @Post(':id/transfer')
+  @Roles(RoleCode.ADMIN)
+  transferOwnership(
+    @Param('id') id: string,
+    @Body() dto: TransferDocumentDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.documentService.transferOwnership(id, dto, user);
   }
 
   /** 软删除文档（已发布的同时清索引，其余状态本就不在索引里） */

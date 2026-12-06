@@ -16,9 +16,8 @@ import type { AuthUser } from '../auth/auth-user.interface.js';
 import { RedisService } from '../redis/redis.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import {
-  accessFromUser,
-  canReadDocument,
-  canWriteDocument,
+  canEditDocumentContent,
+  canReadDocumentContent,
 } from './document-access.js';
 import { DocumentStatus } from './document-status.js';
 import { DocumentEntity } from './entities/document.entity.js';
@@ -43,8 +42,8 @@ export type ShareView = {
 /**
  * 文档分享链接。
  *
- * 【安全控制原则】创建分享链接时必须校验写权限（仅允许作者或管理员创建），
- * 防止仅有只读权限的用户越权生成公开分享链接外泄数据。
+ * 【安全控制原则】创建与管理分享链接仅允许文档作者本人，
+ * 防止只读用户或非作者越权生成公开分享链接外泄数据。
  *
  * 带密码的链接在预览阶段不返回标题，避免未验密就泄露文档主题。
  * 验密成功后正文中的私有图片会重写为短期 HMAC 签名 URL，
@@ -86,8 +85,8 @@ export class DocumentShareService {
 
   async list(documentId: string, user: AuthUser): Promise<ShareView[]> {
     const doc = await this.requireReadable(documentId, user);
-    if (!canWriteDocument(doc, user)) {
-      throw new ForbiddenException('只有作者或管理员可以管理分享');
+    if (!canEditDocumentContent(doc, user)) {
+      throw new ForbiddenException('只有文档作者可以管理分享');
     }
     const rows = await this.em.find(DocumentShareEntity, {
       where: { documentId, revoked: false },
@@ -98,8 +97,8 @@ export class DocumentShareService {
 
   async revoke(documentId: string, shareId: string, user: AuthUser) {
     const doc = await this.requireReadable(documentId, user);
-    if (!canWriteDocument(doc, user)) {
-      throw new ForbiddenException('只有作者或管理员可以关闭分享');
+    if (!canEditDocumentContent(doc, user)) {
+      throw new ForbiddenException('只有文档作者可以关闭分享');
     }
     const row = await this.em.findOne(DocumentShareEntity, {
       where: { id: shareId, documentId, revoked: false },
@@ -222,11 +221,11 @@ export class DocumentShareService {
     throw new BadRequestException('生成分享码失败，请重试');
   }
 
-  /** 分享只允许作者/管理员，且必须是已发布文档 */
+  /** 分享只允许文档作者，且必须是已发布文档 */
   private async requireWritableShareable(documentId: string, user: AuthUser) {
     const doc = await this.requireReadable(documentId, user);
-    if (!canWriteDocument(doc, user)) {
-      throw new ForbiddenException('只有作者或管理员可以创建分享');
+    if (!canEditDocumentContent(doc, user)) {
+      throw new ForbiddenException('只有文档作者可以创建分享');
     }
     if (doc.status !== DocumentStatus.Published) {
       throw new BadRequestException('只有已发布的文档可以分享');
@@ -239,7 +238,7 @@ export class DocumentShareService {
       where: { id: documentId, deleted: false },
     });
     if (!doc) throw new NotFoundException('文档不存在');
-    if (!canReadDocument(doc, accessFromUser(user, 'manage'))) {
+    if (!canReadDocumentContent(doc, user)) {
       throw new ForbiddenException('无权查看该文档');
     }
     return doc;

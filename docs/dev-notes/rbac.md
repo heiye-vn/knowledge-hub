@@ -208,3 +208,30 @@ docker exec -i knowledge_hub_postgres psql -U user -d knowledge_hub < init-scrip
   （作者主链路），审核员 + search。
 - **团队模块与检索可见性已接线**：`kh_team` / `kh_team_member` 已就绪，召回期过滤已在 feat-v15 闭环（`docs/TODO.md` §3「鉴权过滤」条目）。
 - **无权限变更审计**：谁在什么时候给谁加了什么权限，目前不落日志；等有合规需求时补一张操作流水表。
+
+---
+
+## 十、 权限职责分离（SoD）与管理员边界重构（2026-12-04）
+
+> 对应设计规格：`docs/superpowers/specs/2026-12-04-rbac-separation-of-duties-design.md`
+> 涉及代码：`apps/server/src/document/document-access.ts`、`document.controller.ts`、`document.service.ts`、`document-review.service.ts`、`document-version.service.ts`、`document-import.service.ts`、`document-share.service.ts`、`document-social.service.ts`、`review-scope/review-scope.service.ts`、`user/user.service.ts`、`database/migrations/1790000009000-sod-strip-admin-seed-reviewer.ts`、`apps/web/src/utils.ts`、`pages/DocumentsPage.tsx`、`pages/DashboardPage.tsx`
+
+### 1. 关键架构取舍：四类动作拆权，取消管理员默认正文与审核豁免
+- **矛盾背景**：此前「全文搜索 / AI 问答 / 知识图谱」走 `accessFromUser(user, 'retrieve')`（`unrestricted=false`），而「全部文档」与详情接口走 `accessFromUser(user, 'manage')`（对 `ROLE_ADMIN` 放行 `unrestricted=true`），导致同一管理员账号在相邻菜单看到不同文档集合，且 `ROLE_ADMIN` 默认拥有全量审核权违背企业级职责分离原则。
+- **解法**：
+  1. 在 `document-access.ts` 中显式区分 `canReadDocumentContent`（作者 / 同团队或公开已发布 / 审核员负责范围待审与已发布）、`canEditDocumentContent`（仅文档作者本人，覆盖正文更新、发布、提审、历史版本、分享链接）与 `canManageDocumentLifecycle`（作者本人或 `ROLE_ADMIN`，覆盖下架回草稿、归档、删除、撤回提审），同时提供管理员专属离职交接接口 `POST /documents/:id/transfer`（不返回正文、已发布时同步三套索引并记 `transfer` 审计）。
+  2. `GET /documents` 默认日常视角与检索/图谱保持完全一致；新增 `adminView=true` 显式全库管理视角（仅 `ROLE_ADMIN` 可用，非管理员 403），每条附带 `contentReadable`（后端 SSOT），前端对 `contentReadable=false` 行标注「仅元数据治理」并禁用正文入口；直接请求他人私有文档详情/切块/版本/源文件/编辑一律返回 `403`。
+  3. 4 个审核接口（`reviews/tasks`、`pending-count`、`approve`、`reject`）与 `ReviewScopeService.canReviewDocument` 严格收紧为仅认 `ROLE_REVIEWER`；`UserService.buildAuthUser` 去掉 `!roles.includes(RoleCode.ADMIN)` 限制，使「显式叠加 `ROLE_ADMIN + ROLE_REVIEWER` + 审核范围」的兼任路径真正可用。
+  4. 数据概览（Dashboard）为 `ROLE_ADMIN` 保留全库运营统计（`statsOverview` 返回 `scope: 'all'`），界面显式标注「全库运营统计」口径，消除与工作台可见数的混淆。
+
+### 2. 【实录】冻结种子快照 `01-init.sql` 遗留 `admin → ROLE_REVIEWER` 绑定
+- **现象**：后端收紧 `@Roles(RoleCode.REVIEWER)` 后，实测本地 `admin` 登录调 `GET /documents/reviews/tasks` 仍返回 `200` 而非 `403`。
+- **原因**：`init-scripts/postgresql/01-init.sql` 第 222 行曾预插种子记录 `(3000000000000000002, 1000000000000000001, 2000000000000000002)`，导致本地库中 `admin` 默认同时持有 `['ROLE_ADMIN', 'ROLE_REVIEWER']`；而 `01-init.sql` 按项目铁律已冻结不可直接修改。
+- **解法**：新增可回滚 TypeORM 数据迁移 `1790000009000-sod-strip-admin-seed-reviewer.ts`，仅在 `admin` 未显式配置 `kh_review_scope` 时删除该遗留种子绑定行，既保证默认 `admin` 为纯系统管理员，又避免误伤显式配置了兼任审核范围的环境。
+- **如何验证**：执行 `pnpm migration:run` 后调用 `GET /auth/me` 确认 `admin.roles` 为 `['ROLE_ADMIN']`，再调用 `GET /documents/reviews/tasks` 与 `GET /documents/reviews/tasks/pending-count` 均返回 `403`。
+
+### 3. 【实录】`ROLE_ADMIN` 角色权限管理与用户直接赋权仍展示 `document:review`
+- **现象**：运行时审核接口已返回 `403`，但「角色权限 → 分配权限（管理员）」与「用户管理 → 直接授权（admin）」仍勾选了 `文档审核 (document:review)`。
+- **原因**：三处叠加——① `ADMIN_OPERATION_PERMISSIONS` 常量池仍保留 `'document:review'`；② 库表 `kh_role_permission` 中存量给 `ROLE_ADMIN` 绑定了 `document:review`；③ 前端 `RolesPage` 的 `<Tree checkable>` 未开启 `checkStrictly`，选中父节点 `文档中心 (document)` 时自动级联勾选全部子节点，且 `UsersPage` 的直接授权弹窗误将合并后的 `permissionCodes`（含角色继承与 `'*'`）当成 `directPermissionIds` 回显，保存时入参名也错写成 `permissionCodes`（后端 DTO 为 `permissionIds`）。
+- **解法**：从 `ADMIN_OPERATION_PERMISSIONS` 移除 `'document:review'`；新增数据迁移 `1790000010000-sod-strip-admin-review-permission.ts` 清理 `ROLE_ADMIN` 对 `document:review` 的角色权限行；前端 `RolesPage` 与 `UsersPage` 均启用 `checkStrictly` / `treeCheckStrictly`，`UsersPage` 拆分为「当前生效权限（只读）」与「独立直接赋权（按 `directPermissionIds` 读写）」。
+- **如何验证**：执行 `pnpm migration:run` 后核对 `GET /users/1000000000000000001/permissions` 与 `GET /roles/2000000000000000001/permissions` 均不含 `document:review`，并在前端两处弹窗目视确认未勾选 `文档审核 (document:review)`。

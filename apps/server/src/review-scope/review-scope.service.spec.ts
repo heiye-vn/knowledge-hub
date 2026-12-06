@@ -143,10 +143,21 @@ describe('ReviewScopeService', () => {
     expect(expanded.isEmpty).toBe(false);
   });
 
-  it('canReviewDocument：全角色硬禁止自审（含 ROLE_ADMIN）', async () => {
-    const { em } = makeEntityManagerMock({});
+  it('canReviewDocument：剥离 ROLE_ADMIN 默认审核权，硬禁止自审，仅认 ROLE_REVIEWER + 审核范围', async () => {
+    const { em } = makeEntityManagerMock({
+      rules: [
+        {
+          userId: 'dual-1',
+          scopeType: ReviewScopeType.Team,
+          scopeId: '10',
+          includeChildren: false,
+        },
+      ],
+      teams: [{ id: '10', parentId: '0' }],
+    });
     const service = new ReviewScopeService(em);
 
+    // 自审拒绝
     const adminSelf = await service.canReviewDocument(
       { id: 'd1', authorId: 'admin-1', teamId: '10', categoryId: '20' },
       makeActor('admin-1', [RoleCode.ADMIN]),
@@ -159,11 +170,25 @@ describe('ReviewScopeService', () => {
     );
     expect(reviewerSelf).toEqual({ allowed: false, reason: 'self_review' });
 
+    // 纯 ROLE_ADMIN 无默认审核权
     const adminOther = await service.canReviewDocument(
       { id: 'd1', authorId: 'author-2', teamId: '10', categoryId: '20' },
       makeActor('admin-1', [RoleCode.ADMIN]),
     );
-    expect(adminOther).toEqual({ allowed: true });
+    expect(adminOther).toEqual({ allowed: false, reason: 'not_reviewer' });
+
+    // 显式叠加 ROLE_REVIEWER + 范围后，命中范围可审、超范围拒绝
+    const dualInScope = await service.canReviewDocument(
+      { id: 'd1', authorId: 'author-2', teamId: '10', categoryId: '20' },
+      makeActor('dual-1', [RoleCode.ADMIN, RoleCode.REVIEWER]),
+    );
+    expect(dualInScope).toEqual({ allowed: true });
+
+    const dualOutScope = await service.canReviewDocument(
+      { id: 'd2', authorId: 'author-2', teamId: '999', categoryId: '999' },
+      makeActor('dual-1', [RoleCode.ADMIN, RoleCode.REVIEWER]),
+    );
+    expect(dualOutScope).toEqual({ allowed: false, reason: 'out_of_scope' });
   });
 
   it('canReviewDocument：ROLE_REVIEWER 命中团队或分类放行，未配置或越权拒绝', async () => {

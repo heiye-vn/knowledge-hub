@@ -10,7 +10,7 @@ import { EntityManager, In } from 'typeorm';
 import { nextSnowflakeId } from '../common/snowflake-id.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 import { RoleCode } from '../common/constants/roles.js';
-import { accessFromUser, canReadDocument } from './document-access.js';
+import { accessFromUser, canReadDocumentContent } from './document-access.js';
 import { DocumentStatus } from './document-status.js';
 import { DocumentEntity } from './entities/document.entity.js';
 import { CommentEntity } from './entities/comment.entity.js';
@@ -315,7 +315,7 @@ export class DocumentSocialService {
       ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     if (!doc) throw new NotFoundException('文档不存在');
-    if (!canReadDocument(doc, accessFromUser(user, 'manage'))) {
+    if (!canReadDocumentContent(doc, user)) {
       throw new ForbiddenException('无权查看该文档');
     }
     return doc;

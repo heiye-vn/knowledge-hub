@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { DocumentImportService } from './document-import.service.js';
 import { DocumentImportEntity } from './entities/document-import.entity.js';
 import { RoleCode } from '../common/constants/roles.js';
@@ -101,7 +105,7 @@ vi.mock('./document-resource.reader.js', () => ({
   })),
 }));
 
-describe('DocumentImportService.readResource 特权审计与切图 60s 去重', () => {
+describe('DocumentImportService.readResource 职责分离内容隔离', () => {
   const adminActor = {
     userId: '1',
     username: 'admin',
@@ -122,21 +126,12 @@ describe('DocumentImportService.readResource 特权审计与切图 60s 去重', 
   };
 
   function makeResourceService(opts: {
-    doc?: Record<string, unknown>;
-    setNxExResult?: boolean | Error;
-    redisAvailable?: boolean;
+    doc?: Record<string, unknown> | null;
   } = {}) {
     const em = {
-      findOneBy: vi.fn().mockResolvedValue(opts.doc ?? privateDoc),
-    };
-    const record = vi.fn();
-    const setNxEx = vi.fn(async () => {
-      if (opts.setNxExResult instanceof Error) throw opts.setNxExResult;
-      return opts.setNxExResult ?? true;
-    });
-    const redis = {
-      isAvailable: () => opts.redisAvailable ?? true,
-      setNxEx,
+      findOneBy: vi.fn().mockResolvedValue(
+        'doc' in opts ? opts.doc : privateDoc,
+      ),
     };
     const service = new DocumentImportService(
       em as never,
@@ -145,55 +140,36 @@ describe('DocumentImportService.readResource 特权审计与切图 60s 去重', 
       {} as never,
       {} as never,
       {} as never,
-      { record } as never,
-      redis as never,
     );
-    return { service, record, setNxEx };
+    return { service };
   }
 
-  it('管理员下载他人私有文档源文件时写 admin_view_private 审计（不去重）', async () => {
-    const { service, record, setNxEx } = makeResourceService();
-    await service.readResource('2001', null, adminActor);
-    await service.readResource('2001', null, adminActor);
-
-    expect(setNxEx).not.toHaveBeenCalled();
-    expect(record).toHaveBeenCalledTimes(2);
-    expect(record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'admin_view_private',
-        targetId: '2001',
-        detail: '管理端下载私有文档源文件',
-      }),
+  it('系统管理员下载他人私有文档源文件与内嵌图片均返回 403 Forbidden', async () => {
+    const { service } = makeResourceService();
+    await expect(service.readResource('2001', null, adminActor)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.readResource('2001', '9001', adminActor)).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
   });
 
-  it('管理员查看他人私有文档切图时按 (actorId, docId) 在 60s 内去重审计', async () => {
-    const { service, record, setNxEx } = makeResourceService();
-    setNxEx.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  it('作者本人或已发布公开文档允许管理员/用户读取源文件与内嵌图片', async () => {
+    const { service } = makeResourceService();
+    const ownSource = await service.readResource('2001', null, actor);
+    expect(ownSource.fileName).toBe('report.pdf');
 
-    await service.readResource('2001', '9001', adminActor);
-    await service.readResource('2001', '9002', adminActor);
-
-    expect(setNxEx).toHaveBeenCalledTimes(2);
-    expect(setNxEx).toHaveBeenCalledWith('kh_audit:admin_view_asset:1:2001', '1', 60);
-    expect(record).toHaveBeenCalledTimes(1);
-    expect(record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'admin_view_private',
-        targetId: '2001',
-      }),
-    );
-  });
-
-  it('Redis 不可用时切图审计 fail-open 照常写日志，且公开/作者本人不记特权审计', async () => {
-    const { service, record } = makeResourceService({ redisAvailable: false });
-    await service.readResource('2001', '9001', adminActor);
-    expect(record).toHaveBeenCalledTimes(1);
-
-    const publicService = makeResourceService({
+    const { service: publicService } = makeResourceService({
       doc: { ...privateDoc, isPublic: true },
     });
-    await publicService.service.readResource('2001', '9001', adminActor);
-    expect(publicService.record).not.toHaveBeenCalled();
+    const pubAsset = await publicService.readResource('2001', '9001', adminActor);
+    expect(pubAsset.fileName).toBe('chart.png');
+  });
+
+  it('文档不存在时返回 404 NotFound', async () => {
+    const { service } = makeResourceService({ doc: null });
+    await expect(service.readResource('9999', null, adminActor)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });

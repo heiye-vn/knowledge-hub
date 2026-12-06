@@ -29,6 +29,12 @@ export class QueryDocumentDto {
   @IsBoolean()
   mine?: boolean;
 
+  /** 全库管理视角（仅系统管理员可用；默认 false 走日常业务可见范围，开启后仅用于全库元数据与生命周期治理） */
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  adminView?: boolean;
+
   /** 状态 */
   @IsOptional()
   @Type(() => Number)

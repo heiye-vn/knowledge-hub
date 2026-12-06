@@ -50,7 +50,6 @@ export const ADMIN_OPERATION_PERMISSIONS = [
   'document:create',
   'document:edit',
   'document:delete',
-  'document:review',
   'document:category',
   'system:user',
   'system:role',

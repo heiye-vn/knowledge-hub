@@ -130,7 +130,7 @@ describe('DocumentVersionService', () => {
     );
   });
 
-  it('管理员查阅他人私有文档历史版本写 admin_view_private 审计，作者自查不写', async () => {
+  it('SoD 隔离：系统管理员禁止查看他人私有文档历史版本列表与正文，作者本人可查看', async () => {
     const versionRow = {
       id: 'v2',
       documentId: '1',
@@ -158,24 +158,16 @@ describe('DocumentVersionService', () => {
       doc: privateDoc,
       versionRows: [versionRow],
     });
-    const record = vi.fn();
-    const service = new DocumentVersionService(
-      manager as never,
-      { record } as never,
+    const service = new DocumentVersionService(manager as never);
+
+    await expect(service.list('1', adminActor)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.get('1', 'v2', adminActor)).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
 
-    await service.get('1', 'v2', adminActor);
-    expect(record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actor: adminActor,
-        action: 'admin_view_private',
-        targetId: '1',
-        detail: expect.stringContaining('v2'),
-      }),
-    );
-
-    record.mockClear();
-    await service.get('1', 'v2', author);
-    expect(record).not.toHaveBeenCalled();
+    const row = await service.get('1', 'v2', author);
+    expect(row).toMatchObject({ id: 'v2', version: 2, content: '内部内容' });
   });
 });
