@@ -23,6 +23,11 @@ async function bootstrap() {
         ? true
         : allowedOrigins,
     credentials: true,
+    exposedHeaders: [
+      'Content-Disposition',
+      'X-Audit-Export-Count',
+      'X-Audit-Export-Truncated',
+    ],
   });
 
   app.useGlobalPipes(

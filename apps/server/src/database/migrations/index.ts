@@ -9,6 +9,7 @@ import { LlmUsage1790000007000 } from './1790000007000-llm-usage.js';
 import { ReviewScope1790000008000 } from './1790000008000-review-scope.js';
 import { SodStripAdminSeedReviewer1790000009000 } from './1790000009000-sod-strip-admin-seed-reviewer.js';
 import { SodStripAdminReviewPermission1790000010000 } from './1790000010000-sod-strip-admin-review-permission.js';
+import { AuditLogClientMeta1790000011000 } from './1790000011000-audit-log-client-meta.js';
 
 /**
  * 迁移清单：新增迁移必须在此登记（运行时与 CLI 共用同一份列表），
@@ -26,4 +27,5 @@ export const MIGRATIONS = [
   ReviewScope1790000008000,
   SodStripAdminSeedReviewer1790000009000,
   SodStripAdminReviewPermission1790000010000,
+  AuditLogClientMeta1790000011000,
 ];

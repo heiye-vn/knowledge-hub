@@ -43,6 +43,14 @@ export class AuditLogEntity {
   @Column({ type: 'varchar', length: 500, nullable: true })
   detail: string | null
 
+  /** 操作者客户端 IP（历史数据可为空） */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  ip: string | null
+
+  /** 操作者客户端 User-Agent（历史数据可为空） */
+  @Column({ name: 'user_agent', type: 'varchar', length: 500, nullable: true })
+  userAgent: string | null
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamp' })
   createdAt: Date
 }

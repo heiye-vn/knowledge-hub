@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller.js';
@@ -22,6 +22,7 @@ import { ModelModule } from './model/model.module.js';
 import { IndexMaintenanceModule } from './indexing/index-maintenance.module.js';
 import { NotificationModule } from './notification/notification.module.js';
 import { AuditModule } from './audit/audit.module.js';
+import { AuditContextMiddleware } from './audit/audit-context.middleware.js';
 
 @Module({
   imports: [
@@ -68,4 +69,8 @@ import { AuditModule } from './audit/audit.module.js';
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(AuditContextMiddleware).forRoutes('*');
+  }
+}

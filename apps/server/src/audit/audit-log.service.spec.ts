@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { RoleCode } from '../common/constants/roles.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
-import { AuditLogService } from './audit-log.service.js';
+import {
+  AUDIT_EXPORT_MAX_ROWS,
+  AuditLogService,
+} from './audit-log.service.js';
+import { runWithAuditRequestContext } from './audit-request-context.js';
 
 function makeAuthUser(
   userId: string,
@@ -145,6 +149,117 @@ describe('AuditLogService', () => {
       pageSize: 10,
       items: [{ id: 'a10', action: 'admin_view_private', targetExists: true }],
     });
+  });
+
+  it('record 自动从请求上下文读取 ip 与 userAgent 落库', async () => {
+    const insert = vi.fn(async () => undefined);
+    const service = new AuditLogService({ insert } as never);
+
+    runWithAuditRequestContext(
+      {
+        ip: '192.168.10.8',
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+      },
+      () => {
+        service.record({
+          actor: makeAuthUser('1', [RoleCode.ADMIN]),
+          action: 'delete',
+          targetType: 'document',
+          targetId: '3001',
+          targetName: '测试文档',
+        });
+      },
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(insert).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        ip: '192.168.10.8',
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36',
+      }),
+    );
+  });
+
+  it('page 支持按 ip 筛选并透出 ip 与 userAgent 字段', async () => {
+    const rows = [
+      {
+        id: 'a20',
+        actorId: '1',
+        actorName: '管理员',
+        action: 'delete',
+        targetType: 'document',
+        targetId: '2002',
+        targetName: '过期文档',
+        detail: null,
+        ip: '10.0.0.5',
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0.0.0',
+        createdAt: new Date('2026-12-01T08:00:00Z'),
+      },
+    ];
+    const qb = {
+      orderBy: vi.fn().mockReturnThis(),
+      skip: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getManyAndCount: vi.fn(async () => [rows, 1]),
+    };
+    const em = {
+      createQueryBuilder: vi.fn(() => qb),
+      find: vi.fn(async () => []),
+    };
+    const service = new AuditLogService(em as never);
+
+    const res = await service.page({ ip: '10.0.0' });
+    expect(qb.andWhere).toHaveBeenCalledWith('log.ip ILIKE :ip', {
+      ip: '%10.0.0%',
+    });
+    expect(res.items[0]).toMatchObject({
+      ip: '10.0.0.5',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0.0.0',
+      targetExists: false,
+    });
+  });
+
+  it('exportCsv 生成带 BOM 与防公式注入的安全 CSV 并识别截断状态', async () => {
+    const baseRow = {
+      id: 'a30',
+      actorId: '1',
+      actorName: '系统管理员',
+      action: 'delete',
+      targetType: 'document',
+      targetId: '3001',
+      targetName: '=HYPERLINK("http://evil")',
+      detail: '含逗号,与"引号"',
+      ip: '10.1.2.3',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0',
+      createdAt: new Date('2026-12-05T10:20:30Z'),
+    };
+    const rows = Array.from({ length: AUDIT_EXPORT_MAX_ROWS + 1 }, (_, i) => ({
+      ...baseRow,
+      id: String(i + 1),
+    }));
+    const qb = {
+      orderBy: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getMany: vi.fn(async () => rows),
+    };
+    const service = new AuditLogService({
+      createQueryBuilder: vi.fn(() => qb),
+    } as never);
+
+    const res = await service.exportCsv({ action: 'delete' });
+    expect(qb.take).toHaveBeenCalledWith(AUDIT_EXPORT_MAX_ROWS + 1);
+    expect(res.count).toBe(AUDIT_EXPORT_MAX_ROWS);
+    expect(res.truncated).toBe(true);
+    expect(res.csv.startsWith('\uFEFF')).toBe(true);
+    expect(res.csv).toContain('操作时间,操作人,操作人ID,操作类型');
+    expect(res.csv).toContain(`"'=HYPERLINK(""http://evil"")"`);
+    expect(res.csv).toContain('"含逗号,与""引号"""');
+    expect(res.csv).toContain('Windows / Chrome 131');
   });
 });
 
