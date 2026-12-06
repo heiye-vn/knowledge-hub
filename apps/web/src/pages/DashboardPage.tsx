@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AuditOutlined,
   CheckCircleOutlined,
@@ -17,6 +17,7 @@ import {
   LikeOutlined,
   ReloadOutlined,
   RollbackOutlined,
+  SwapOutlined,
   SyncOutlined,
 } from '@ant-design/icons'
 import {
@@ -36,7 +37,7 @@ import {
   message,
 } from 'antd'
 import type { TableColumnsType } from 'antd'
-import * as echarts from 'echarts'
+import { echarts, type EChartsInstance } from '../lib/echarts'
 import { auditApi, documentApi, indexingApi } from '../api'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth'
@@ -70,24 +71,14 @@ const ACTION_META: Record<
   update: { label: '更新文档', color: 'green', icon: <EditOutlined /> },
   delete: { label: '删除文档', color: 'red', icon: <DeleteOutlined /> },
   publish: { label: '发布文档', color: 'geekblue', icon: <CloudUploadOutlined /> },
-  'submit-review': {
-    label: '提交审核',
-    color: 'orange',
-    icon: <AuditOutlined />,
-  },
-  'withdraw-review': {
-    label: '撤回提审',
-    color: 'default',
-    icon: <RollbackOutlined />,
-  },
+  'submit-review': { label: '提交审核', color: 'orange', icon: <AuditOutlined /> },
+  'withdraw-review': { label: '撤回提审', color: 'default', icon: <RollbackOutlined /> },
+  'save-draft': { label: '下架回草稿', color: 'orange', icon: <RollbackOutlined /> },
+  transfer: { label: '转移文档归属', color: 'purple', icon: <SwapOutlined /> },
   archive: { label: '归档文档', color: 'default', icon: <InboxOutlined /> },
   approve: { label: '审核通过', color: 'green', icon: <CheckCircleOutlined /> },
   reject: { label: '审核驳回', color: 'red', icon: <CloseCircleOutlined /> },
-  admin_view_private: {
-    label: '特权查阅私有文档',
-    color: 'gold',
-    icon: <EyeOutlined />,
-  },
+  admin_view_private: { label: '特权查阅私有文档', color: 'gold', icon: <EyeOutlined /> },
 }
 
 /** 文档分类占比环形图（ECharts，随容器尺寸自适应） */
@@ -100,7 +91,7 @@ function CategoryDonut({
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
-  const chartRef = useRef<echarts.ECharts | null>(null)
+  const chartRef = useRef<EChartsInstance | null>(null)
 
   useEffect(() => {
     const el = ref.current
@@ -205,7 +196,7 @@ function ViewTrendChart({
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
-  const chartRef = useRef<echarts.ECharts | null>(null)
+  const chartRef = useRef<EChartsInstance | null>(null)
 
   useEffect(() => {
     const el = ref.current
@@ -442,12 +433,13 @@ export default function DashboardPage() {
       {
         title: '操作人',
         dataIndex: 'actorName',
-        width: 110,
+        width: 124,
+        ellipsis: { showTitle: true },
       },
       {
         title: '操作类型',
         dataIndex: 'action',
-        width: 130,
+        width: 164,
         render: (action: string) => {
           const meta = ACTION_META[action] ?? {
             label: action,
@@ -455,7 +447,7 @@ export default function DashboardPage() {
             icon: null,
           }
           return (
-            <Tag color={meta.color} icon={meta.icon}>
+            <Tag color={meta.color} icon={meta.icon} style={{ marginInlineEnd: 0 }}>
               {meta.label}
             </Tag>
           )
@@ -493,14 +485,14 @@ export default function DashboardPage() {
             )
           }
           return (
-            <a onClick={() => navigate(`/documents/${row.targetId}`)}>
+            <Link to={`/documents/${row.targetId}`}>
               {row.targetName}
-            </a>
+            </Link>
           )
         },
       },
     ],
-    [navigate],
+    [],
   )
 
   const pendingCnt = outboxStats?.pending ?? 0
@@ -520,7 +512,16 @@ export default function DashboardPage() {
     <div className="kh-page kh-dashboard">
       <div className="kh-dash-head">
         <div>
-          <h2 className="kh-dash-title">数据概览</h2>
+          <div className="kh-dash-title-row">
+            <h2 className="kh-dash-title">数据概览</h2>
+            {admin ? (
+              <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                全库运营统计
+              </Tag>
+            ) : (
+              <Tag style={{ marginInlineEnd: 0 }}>本人可见范围</Tag>
+            )}
+          </div>
           <div className="kh-dash-sub">
             <span>你好，{displayName(user)}</span>
             <span className="kh-dash-dot">·</span>
@@ -539,6 +540,15 @@ export default function DashboardPage() {
         </div>
         <Button onClick={() => navigate('/profile')}>个人中心</Button>
       </div>
+
+      {admin ? (
+        <div className="kh-access-hint info" style={{ marginBottom: 16 }}>
+          <span>
+            <strong>全库运营统计口径</strong>
+            ：以下文档总数、互动汇总与分类占比统计覆盖全库文档用于平台运维；日常「全部文档 / 全文搜索 / AI 问答 / 知识图谱」仍严格按本人可见范围隔离。
+          </span>
+        </div>
+      ) : null}
 
       <div className="kh-stat-grid">
         {statCards.map((card) => (
@@ -578,7 +588,19 @@ export default function DashboardPage() {
           </Card>
         </Col>
         <Col xs={24} lg={9}>
-          <Card title="文档分类占比" className="kh-dash-card">
+          <Card
+            title="文档分类占比"
+            className="kh-dash-card"
+            extra={
+              admin ? (
+                <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                  全库统计
+                </Tag>
+              ) : (
+                <Tag style={{ marginInlineEnd: 0 }}>本人可见</Tag>
+              )
+            }
+          >
             <CategoryDonut data={categoryStats} loading={loading} />
           </Card>
         </Col>
@@ -627,7 +649,7 @@ export default function DashboardPage() {
                   <Statistic
                     title="失败死信"
                     value={deadCnt}
-                    valueStyle={deadCnt > 0 ? { color: '#dc2626' } : undefined}
+                    styles={deadCnt > 0 ? { content: { color: '#dc2626' } } : undefined}
                   />
                 </Col>
               </Row>

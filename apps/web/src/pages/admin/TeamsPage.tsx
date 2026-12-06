@@ -144,7 +144,10 @@ export default function TeamsPage() {
           placeholder="团队名称"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          onPressEnter={() => void load(1)}
+          onPressEnter={(e) => {
+            if (e.nativeEvent.isComposing) return
+            void load(1)
+          }}
         />
         <Button onClick={() => void load(1)}>查询</Button>
         <Button type="primary" onClick={openCreate}>
@@ -193,8 +196,16 @@ export default function TeamsPage() {
             width: 220,
             render: (_: unknown, row: TeamItem) => (
               <Space size={12}>
-                <a onClick={() => openEdit(row)}>编辑</a>
-                <a
+                <button
+                  type="button"
+                  className="kh-link-btn"
+                  onClick={() => openEdit(row)}
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  className="kh-link-btn"
                   onClick={async () => {
                     setMembersFor(row)
                     setSelectedUserId(undefined)
@@ -211,7 +222,7 @@ export default function TeamsPage() {
                   }}
                 >
                   成员管理
-                </a>
+                </button>
                 <Popconfirm
                   title={`确定删除团队「${row.teamName}」？`}
                   description="删除后将清空该团队的成员绑定；存在子团队时无法删除。"
@@ -220,7 +231,12 @@ export default function TeamsPage() {
                   cancelText="取消"
                   onConfirm={() => void handleDelete(row)}
                 >
-                  <a style={{ color: '#c53030' }}>删除</a>
+                  <button
+                    type="button"
+                    className="kh-link-btn kh-link-btn--danger"
+                  >
+                    删除
+                  </button>
                 </Popconfirm>
               </Space>
             ),
@@ -375,7 +391,12 @@ export default function TeamsPage() {
                     }
                   }}
                 >
-                  <a style={{ color: '#c53030' }}>移出</a>
+                  <button
+                    type="button"
+                    className="kh-link-btn kh-link-btn--danger"
+                  >
+                    移出
+                  </button>
                 </Popconfirm>
               ),
             },

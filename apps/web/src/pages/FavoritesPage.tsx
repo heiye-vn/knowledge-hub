@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Button, Table, Tag, message } from 'antd'
 import { documentApi, favoriteApi } from '../api'
 import { ApiError } from '../api/client'
@@ -8,7 +8,6 @@ import { DOC_STATUS, formatTime, getVisibilityMeta } from '../utils'
 
 /** 我的收藏：只展示当前用户仍有权查看的文档 */
 export default function FavoritesPage() {
-  const navigate = useNavigate()
   const [items, setItems] = useState<DocumentItem[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -54,7 +53,7 @@ export default function FavoritesPage() {
             title: '标题',
             dataIndex: 'title',
             render: (value: string, row: DocumentItem) => (
-              <a onClick={() => navigate(`/documents/${row.id}`)}>{value}</a>
+              <Link to={`/documents/${row.id}`}>{value}</Link>
             ),
           },
           {

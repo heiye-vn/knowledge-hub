@@ -1,28 +1,39 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, lazy } from 'react'
 import type { ReactNode } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { Spin } from 'antd'
 import { useAuth } from './auth'
 import AppLayout from './layouts/AppLayout'
-import LoginPage from './pages/LoginPage'
-import DashboardPage from './pages/DashboardPage'
-import ProfilePage from './pages/ProfilePage'
-import MemoryPage from './pages/MemoryPage'
-import DocumentsPage from './pages/DocumentsPage'
-import DocumentEditPage from './pages/DocumentEditPage'
-import DocumentDetailPage from './pages/DocumentDetailPage'
-import SearchPage from './pages/SearchPage'
-import ChatPage from './pages/ChatPage'
-import GraphPage from './pages/GraphPage'
-import UsersPage from './pages/admin/UsersPage'
-import RolesPage from './pages/admin/RolesPage'
-import TeamsPage from './pages/admin/TeamsPage'
-import ReviewsPage from './pages/admin/ReviewsPage'
-import CategoriesPage from './pages/admin/CategoriesPage'
-import BroadcastPage from './pages/admin/BroadcastPage'
-import FavoritesPage from './pages/FavoritesPage'
-import DocumentVersionsPage from './pages/DocumentVersionsPage'
-import NotificationsPage from './pages/NotificationsPage'
-import SharePage from './pages/SharePage'
 import { can, isAdmin, isReviewer } from './utils'
+
+const LoginPage = lazy(() => import('./pages/LoginPage'))
+const DashboardPage = lazy(() => import('./pages/DashboardPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
+const MemoryPage = lazy(() => import('./pages/MemoryPage'))
+const DocumentsPage = lazy(() => import('./pages/DocumentsPage'))
+const DocumentEditPage = lazy(() => import('./pages/DocumentEditPage'))
+const DocumentDetailPage = lazy(() => import('./pages/DocumentDetailPage'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
+const ChatPage = lazy(() => import('./pages/ChatPage'))
+const GraphPage = lazy(() => import('./pages/GraphPage'))
+const UsersPage = lazy(() => import('./pages/admin/UsersPage'))
+const RolesPage = lazy(() => import('./pages/admin/RolesPage'))
+const TeamsPage = lazy(() => import('./pages/admin/TeamsPage'))
+const ReviewsPage = lazy(() => import('./pages/admin/ReviewsPage'))
+const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage'))
+const BroadcastPage = lazy(() => import('./pages/admin/BroadcastPage'))
+const FavoritesPage = lazy(() => import('./pages/FavoritesPage'))
+const DocumentVersionsPage = lazy(() => import('./pages/DocumentVersionsPage'))
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
+const SharePage = lazy(() => import('./pages/SharePage'))
+
+function PageFallback() {
+  return (
+    <div className="kh-route-loading" role="status" aria-label="页面加载中">
+      <Spin />
+    </div>
+  )
+}
 
 function Guard({ children }: { children: ReactNode }) {
   const user = useAuth()
@@ -39,7 +50,8 @@ function Perm({ code, children }: { code: string; children: ReactNode }) {
 export default function App() {
   const user = useAuth()
   return (
-    <Routes>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
       <Route
         path="/login"
         element={user ? <Navigate to="/dashboard" replace /> : <LoginPage />}
@@ -207,6 +219,7 @@ export default function App() {
         path="*"
         element={<Navigate to={user ? '/dashboard' : '/login'} replace />}
       />
-    </Routes>
+      </Routes>
+    </Suspense>
   )
 }

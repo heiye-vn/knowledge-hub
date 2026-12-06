@@ -98,10 +98,10 @@ export default function ProfilePage() {
             )}
           </Form.Item>
           <Form.Item name="realName" label="姓名">
-            <Input placeholder="真实姓名" />
+            <Input placeholder="真实姓名" autoComplete="name" />
           </Form.Item>
           <Form.Item name="email" label="邮箱">
-            <Input placeholder="电子邮箱" />
+            <Input type="email" placeholder="电子邮箱" autoComplete="email" />
           </Form.Item>
           <Button type="primary" htmlType="submit">
             保存资料
@@ -136,14 +136,14 @@ export default function ProfilePage() {
             label="原密码"
             rules={[{ required: true, message: '请输入原密码' }]}
           >
-            <Input.Password placeholder="原密码" />
+            <Input.Password placeholder="原密码" autoComplete="current-password" />
           </Form.Item>
           <Form.Item
             name="newPassword"
             label="新密码"
             rules={[{ required: true, min: 6, message: '新密码至少 6 位' }]}
           >
-            <Input.Password placeholder="新密码" />
+            <Input.Password placeholder="新密码" autoComplete="new-password" />
           </Form.Item>
           <Button type="primary" htmlType="submit">
             修改密码

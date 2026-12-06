@@ -6,7 +6,7 @@ import { ApiError } from '../api/client'
 import type { DocumentItem, ReviewTask } from '../types'
 import { useAuth } from '../auth'
 import {
-  canWriteDocument,
+  canEditDocumentContent,
   flattenCategories,
   flattenTeams,
   formatTime,
@@ -61,8 +61,8 @@ export default function DocumentEditPage() {
       documentApi.reviewHistory(id).catch(() => [] as ReviewTask[]),
     ])
       .then(([next, history]) => {
-        // 仅作者本人或管理员可编辑，其余直接收敛到 403 空状态
-        if (!canWriteDocument(next, user)) {
+        // 仅文档作者本人可编辑正文，其余直接收敛到 403 空状态
+        if (!canEditDocumentContent(next, user)) {
           setForbidden(true)
           message.error('无权编辑该文档')
           return

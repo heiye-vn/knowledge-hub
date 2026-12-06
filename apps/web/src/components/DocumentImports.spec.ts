@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import {
+  DocumentImportBar,
   DocumentImports,
   DocumentImportsSidebar,
   ImportJobList,
@@ -111,5 +112,34 @@ describe('recent imports UI', () => {
     expect(html).toContain('处理中 1')
     expect(html).toContain('原文件.pdf')
     expect(html).toContain('阶段：文字识别')
+  })
+
+  it('renders modal upload trigger when onUploadClick is provided without inline preset row', () => {
+    const jobs = new ImportJobs()
+    const html = renderToStaticMarkup(
+      createElement(DocumentImportBar, {
+        controller: {
+          jobs,
+          state: {
+            items: [],
+            loading: false,
+            error: null,
+            submitting: false,
+            uploadError: null,
+            canRetryUpload: false,
+            retrying: [],
+          },
+          activeCount: 0,
+          failedCount: 0,
+          finishedCount: 0,
+        },
+        onUploadClick: () => {},
+        onCreateClick: () => {},
+      }),
+    )
+    expect(html).toContain('上传文件，后台自动解析')
+    expect(html).toContain('可设置分类、团队、标签与公开可见')
+    expect(html).toContain('在线新建文档')
+    expect(html).not.toContain('上传预设')
   })
 })

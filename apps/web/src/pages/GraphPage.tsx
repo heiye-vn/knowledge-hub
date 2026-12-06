@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import * as echarts from 'echarts'
+import { Link, useNavigate } from 'react-router-dom'
+import { echarts, type EChartsOption } from '../lib/echarts'
 import {
   ApartmentOutlined,
   ArrowLeftOutlined,
@@ -89,7 +89,7 @@ function EntityTypePie({
       value: d.count,
       itemStyle: { color: getEntityTypeColor(d.type) },
     }))
-    const option: echarts.EChartsOption = {
+    const option: EChartsOption = {
       tooltip: {
         trigger: 'item',
         confine: true,
@@ -915,7 +915,7 @@ export default function GraphPage() {
           type="warning"
           showIcon
           className="kh-graph-degrade-banner"
-          message="知识图谱引擎（Neo4j）当前不可用，已进入降级状态"
+          title="知识图谱引擎（Neo4j）当前不可用，已进入降级状态"
           description="图谱拓扑查询与实体溯源暂时不可用，不影响全文检索与文档阅览。请确认 Neo4j 容器已启动且连接配置正常后重试。"
           action={
             <Button
@@ -1051,7 +1051,13 @@ export default function GraphPage() {
                 items={[
                   {
                     title: (
-                      <a onClick={handleReturnToOverview}>全景核心图谱</a>
+                      <button
+                        type="button"
+                        className="kh-link-btn"
+                        onClick={handleReturnToOverview}
+                      >
+                        全景核心图谱
+                      </button>
                     ),
                   },
                   ...(focusedDocId
@@ -1100,7 +1106,10 @@ export default function GraphPage() {
               value={keyword}
               prefix={<SearchOutlined style={{ color: '#9ca3af' }} />}
               onChange={(e) => setKeyword(e.target.value)}
-              onPressEnter={() => void loadOverview()}
+              onPressEnter={(e) => {
+                if (e.nativeEvent.isComposing) return
+                void loadOverview()
+              }}
             />
             <Select
               allowClear
@@ -1330,15 +1339,16 @@ export default function GraphPage() {
                 <h4 className="kh-graph-card-title">
                   <span>实体类型分布</span>
                   {entityType ? (
-                    <a
-                      className="kh-graph-card-action"
+                    <button
+                      type="button"
+                      className="kh-link-btn kh-graph-card-action"
                       onClick={() => {
                         setEntityType(undefined)
                         void loadOverview({ entityType: undefined })
                       }}
                     >
                       清除筛选
-                    </a>
+                    </button>
                   ) : null}
                 </h4>
                 <EntityTypePie
@@ -1366,34 +1376,36 @@ export default function GraphPage() {
                     {data.topEntities.map((item, idx) => {
                       const meta = getEntityTypeMeta(item.type)
                       return (
-                        <li
-                          key={item.name}
-                          className="kh-graph-rank-item"
-                          onClick={() =>
-                            handleSelectTopEntity(item.name, item.type)
-                          }
-                        >
-                          <span className="kh-rank">{idx + 1}</span>
-                          <div className="kh-rank-body">
-                            <div className="kh-rank-top">
-                              <span className="kh-rank-name" title={item.name}>
-                                {item.name}
-                              </span>
-                              <span
-                                className="kh-entity-pill"
-                                style={{
-                                  color: meta.color,
-                                  background: meta.softBg,
-                                }}
-                              >
-                                {meta.label}
-                              </span>
+                        <li key={item.name} className="kh-graph-rank-item">
+                          <button
+                            type="button"
+                            className="kh-graph-rank-btn"
+                            onClick={() =>
+                              handleSelectTopEntity(item.name, item.type)
+                            }
+                          >
+                            <span className="kh-rank">{idx + 1}</span>
+                            <div className="kh-rank-body">
+                              <div className="kh-rank-top">
+                                <span className="kh-rank-name" title={item.name}>
+                                  {item.name}
+                                </span>
+                                <span
+                                  className="kh-entity-pill"
+                                  style={{
+                                    color: meta.color,
+                                    background: meta.softBg,
+                                  }}
+                                >
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <div className="kh-rank-sub">
+                                关联 {item.relDegree ?? 0} 条 · 提及{' '}
+                                {item.mentions ?? item.degree} 次
+                              </div>
                             </div>
-                            <div className="kh-rank-sub">
-                              关联 {item.relDegree ?? 0} 条 · 提及{' '}
-                              {item.mentions ?? item.degree} 次
-                            </div>
-                          </div>
+                          </button>
                         </li>
                       )
                     })}
@@ -1606,26 +1618,21 @@ export default function GraphPage() {
                               className="kh-source-doc-card"
                             >
                               <div className="kh-source-doc-head">
-                                <a
+                                <Link
                                   className="kh-source-doc-title"
                                   title={src.title}
-                                  onClick={() =>
-                                    navigate(`/documents/${src.documentId}`)
-                                  }
+                                  to={`/documents/${src.documentId}`}
                                 >
                                   <FileTextOutlined />
                                   <span>{src.title}</span>
-                                </a>
-                                <Button
-                                  size="small"
-                                  type="link"
-                                  style={{ padding: 0, height: 'auto' }}
-                                  onClick={() =>
-                                    navigate(`/documents/${src.documentId}`)
-                                  }
+                                </Link>
+                                <Link
+                                  className="kh-link-btn"
+                                  style={{ fontSize: 12 }}
+                                  to={`/documents/${src.documentId}`}
                                 >
                                   查看原文档
-                                </Button>
+                                </Link>
                               </div>
                               <div className="kh-source-chunks">
                                 {src.chunks.map((chunk) => {

@@ -80,7 +80,9 @@ export default function CategoriesPage() {
             width: 180,
             render: (_: unknown, row: CategoryNode) => (
               <>
-                <a
+                <button
+                  type="button"
+                  className="kh-link-btn"
                   onClick={() => {
                     setEditing(row)
                     form.setFieldsValue({
@@ -96,7 +98,7 @@ export default function CategoriesPage() {
                   }}
                 >
                   编辑
-                </a>
+                </button>
                 <Popconfirm
                   title="确认删除该分类？"
                   onConfirm={async () => {
@@ -111,7 +113,13 @@ export default function CategoriesPage() {
                     }
                   }}
                 >
-                  <a style={{ marginLeft: 12 }}>删除</a>
+                  <button
+                    type="button"
+                    className="kh-link-btn kh-link-btn--danger"
+                    style={{ marginLeft: 12 }}
+                  >
+                    删除
+                  </button>
                 </Popconfirm>
               </>
             ),

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  Alert,
   Button,
   Form,
   Input,
@@ -127,8 +128,16 @@ export default function RolesPage() {
               const builtin = BUILTIN_ROLE_CODES.has(row.roleCode)
               return (
                 <Space size={12}>
-                  <a onClick={() => openEdit(row)}>编辑</a>
-                  <a
+                  <button
+                    type="button"
+                    className="kh-link-btn"
+                    onClick={() => openEdit(row)}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="kh-link-btn"
                     onClick={async () => {
                       setPermRole(row)
                       try {
@@ -144,7 +153,7 @@ export default function RolesPage() {
                     }}
                   >
                     分配权限
-                  </a>
+                  </button>
                   {builtin ? (
                     <Tooltip title="系统预置角色不允许删除">
                       <span style={{ color: '#bfbfbf', cursor: 'not-allowed' }}>
@@ -160,7 +169,12 @@ export default function RolesPage() {
                       cancelText="取消"
                       onConfirm={() => void handleDelete(row)}
                     >
-                      <a style={{ color: '#c53030' }}>删除</a>
+                      <button
+                        type="button"
+                        className="kh-link-btn kh-link-btn--danger"
+                      >
+                        删除
+                      </button>
                     </Popconfirm>
                   )}
                 </Space>
@@ -281,9 +295,17 @@ export default function RolesPage() {
           }
         }}
       >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title="权限树父子节点互相独立（不继承）；文档审核工作台遵循职责分离，仅对持有 ROLE_REVIEWER 且配置审核范围的账号生效。"
+        />
         <div style={{ maxHeight: 420, overflowY: 'auto' }}>
           <Tree
             checkable
+            checkStrictly
+            defaultExpandAll
             treeData={toTree(tree)}
             checkedKeys={checked}
             onCheck={(keys) => {

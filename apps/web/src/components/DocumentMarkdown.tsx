@@ -72,6 +72,11 @@ export const safeMarkdownComponents: Components = {
       <table>{children}</table>
     </div>
   ),
+  pre: ({ children }) => (
+    <pre tabIndex={0} role="region" aria-label="代码块">
+      {children}
+    </pre>
+  ),
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noopener noreferrer">
       {children}

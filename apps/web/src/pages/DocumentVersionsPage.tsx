@@ -116,7 +116,7 @@ export default function DocumentVersionsPage() {
           type="warning"
           showIcon
           style={{ marginBottom: 16 }}
-          message={blockReason}
+          title={blockReason}
         />
       ) : null}
       {!items.length ? (

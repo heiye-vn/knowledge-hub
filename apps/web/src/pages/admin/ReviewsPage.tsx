@@ -172,7 +172,9 @@ export default function ReviewsPage() {
               }
               return (
                 <Space>
-                  <a
+                  <button
+                    type="button"
+                    className="kh-link-btn"
                     onClick={() => {
                       setTask(row)
                       setAction('approve')
@@ -180,9 +182,10 @@ export default function ReviewsPage() {
                     }}
                   >
                     通过
-                  </a>
-                  <a
-                    style={{ color: '#ff4d4f' }}
+                  </button>
+                  <button
+                    type="button"
+                    className="kh-link-btn kh-link-btn--danger"
                     onClick={() => {
                       setTask(row)
                       setAction('reject')
@@ -190,7 +193,7 @@ export default function ReviewsPage() {
                     }}
                   >
                     驳回
-                  </a>
+                  </button>
                 </Space>
               )
             },

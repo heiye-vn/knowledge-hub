@@ -79,16 +79,27 @@ export function SourceCiteList({
               key={`${s.documentId}-${index}`}
               id={citeAnchorId(scope, index)}
               className={`kh-cite${activeIndex === index ? ' active' : ''}`}
-              onClick={() => {
-                onSelect?.(index)
-                onInspect?.({ ...s, index })
-              }}
             >
               <FileTypeIcon name={s.documentTitle} size={28} />
               <div className="kh-cite-body">
-                <div className="kh-cite-title" title={s.documentTitle}>
-                  [{index}] {s.documentTitle}
-                </div>
+                {onInspect || onSelect ? (
+                  <button
+                    type="button"
+                    className="kh-link-btn kh-cite-title"
+                    style={{ textAlign: 'left', whiteSpace: 'normal' }}
+                    title={s.documentTitle}
+                    onClick={() => {
+                      onSelect?.(index)
+                      onInspect?.({ ...s, index })
+                    }}
+                  >
+                    [{index}] {s.documentTitle}
+                  </button>
+                ) : (
+                  <div className="kh-cite-title" title={s.documentTitle}>
+                    [{index}] {s.documentTitle}
+                  </div>
+                )}
                 {s.heading || s.chunkIndex != null ? (
                   <div className="kh-cite-heading" title={s.heading ?? undefined}>
                     {s.chunkIndex != null ? `切块 #${s.chunkIndex + 1}` : ''}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ClockCircleOutlined, SearchOutlined } from '@ant-design/icons'
 import {
   Button,
@@ -19,15 +19,20 @@ import {
   formatTime,
   getVisibilityMeta,
   normalizeSearchTags,
+  parseHighlightSegments,
   pickSearchSnippet,
-  safeHighlight,
 } from '../utils'
 import { FileTypeIcon } from '../components/FileTypeIcon'
 import { KhIcon } from '../components/icons'
 import { KhEmpty } from '../components/KhEmpty'
 
+function renderHighlighted(text?: string) {
+  return parseHighlightSegments(text).map((seg, i) =>
+    seg.highlighted ? <em key={i}>{seg.text}</em> : <span key={i}>{seg.text}</span>,
+  )
+}
+
 export default function SearchPage() {
-  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const initialQuery = searchParams.get('q') || ''
   const [keyword, setKeyword] = useState(initialQuery)
@@ -94,42 +99,49 @@ export default function SearchPage() {
       <p className="kh-access-hint">
         只会检索你有权限的已发布文档：公开、所在团队，以及自己写的。
       </p>
-      <div className="kh-search-bar">
-        <Input
-          size="large"
-          allowClear
-          prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
-          placeholder="输入关键词，检索你有权限的文档"
-          value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-          onPressEnter={() => void runSearch(1)}
-        />
-        <Button
-          type="primary"
-          size="large"
-          loading={loading}
-          onClick={() => void runSearch(1)}
-        >
-          搜索
-        </Button>
-      </div>
-      <div className="kh-filters">
-        <Select
-          allowClear
-          style={{ width: 180 }}
-          placeholder="分类"
-          value={categoryId}
-          onChange={setCategoryId}
-          options={categories}
-        />
-        <Button
-          onClick={() => {
-            setCategoryId(undefined)
-          }}
-        >
-          清空
-        </Button>
-      </div>
+      <search aria-label="知识库全文检索">
+        <div className="kh-search-bar">
+          <Input
+            size="large"
+            allowClear
+            prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+            placeholder="输入关键词，检索你有权限的文档"
+            aria-label="搜索关键词"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onPressEnter={(e) => {
+              if (e.nativeEvent.isComposing) return
+              void runSearch(1)
+            }}
+          />
+          <Button
+            type="primary"
+            size="large"
+            loading={loading}
+            onClick={() => void runSearch(1)}
+          >
+            搜索
+          </Button>
+        </div>
+        <div className="kh-filters">
+          <Select
+            allowClear
+            style={{ width: 180 }}
+            placeholder="分类"
+            aria-label="按分类筛选"
+            value={categoryId}
+            onChange={setCategoryId}
+            options={categories}
+          />
+          <Button
+            onClick={() => {
+              setCategoryId(undefined)
+            }}
+          >
+            清空
+          </Button>
+        </div>
+      </search>
 
       {elapsed !== null ? (
         <div className="kh-result-meta">
@@ -157,16 +169,13 @@ export default function SearchPage() {
               <FileTypeIcon name={hit.title} size={28} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div
-                className="kh-hit-title"
-                onClick={() => navigate(`/documents/${hit.id}`)}
-                dangerouslySetInnerHTML={{ __html: safeHighlight(titleHtml) }}
-              />
+              <Link className="kh-hit-title" to={`/documents/${hit.id}`}>
+                {renderHighlighted(titleHtml)}
+              </Link>
               {snippet ? (
-                <div
-                  className="kh-hit-snippet"
-                  dangerouslySetInnerHTML={{ __html: safeHighlight(snippet) }}
-                />
+                <div className="kh-hit-snippet">
+                  {renderHighlighted(snippet)}
+                </div>
               ) : null}
               <div className="kh-hit-meta">
                 <span

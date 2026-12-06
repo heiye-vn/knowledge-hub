@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   can,
-  canWriteDocument,
+  canEditDocumentContent,
+  canManageDocumentLifecycle,
   escapeHtml,
   flattenCategories,
   formatFileSize,
@@ -9,6 +10,7 @@ import {
   isAdmin,
   isReviewer,
   normalizeSearchTags,
+  parseHighlightSegments,
   pickSearchSnippet,
   roleLabel,
 } from './utils'
@@ -31,7 +33,8 @@ describe('权限工具', () => {
     expect(can(null, 'document:list')).toBe(false)
     expect(isAdmin(null)).toBe(false)
     expect(isReviewer(null)).toBe(false)
-    expect(canWriteDocument({ authorId: 'u1' }, null)).toBe(false)
+    expect(canEditDocumentContent({ authorId: 'u1' }, null)).toBe(false)
+    expect(canManageDocumentLifecycle({ authorId: 'u1' }, null)).toBe(false)
   })
 
   it('管理员与通配权限短路放行', () => {
@@ -46,21 +49,28 @@ describe('权限工具', () => {
     expect(can(user, 'document:delete')).toBe(false)
   })
 
-  it('审核员身份包含管理员', () => {
+  it('审核员身份严格仅认 ROLE_REVIEWER（剥离 ROLE_ADMIN 默认审核权）', () => {
     expect(isReviewer(makeUser({ roles: ['ROLE_REVIEWER'] }))).toBe(true)
-    expect(isReviewer(makeUser({ roles: ['ROLE_ADMIN'] }))).toBe(true)
+    expect(
+      isReviewer(makeUser({ roles: ['ROLE_ADMIN', 'ROLE_REVIEWER'] })),
+    ).toBe(true)
+    expect(isReviewer(makeUser({ roles: ['ROLE_ADMIN'] }))).toBe(false)
     expect(isReviewer(makeUser())).toBe(false)
   })
 
-  it('写权限：作者本人或管理员', () => {
+  it('正文编辑仅作者本人；生命周期治理允许作者或系统管理员', () => {
     const author = makeUser({ userId: 'u1' })
     const other = makeUser({ userId: 'u2' })
     const admin = makeUser({ userId: 'u2', roles: ['ROLE_ADMIN'] })
 
-    expect(canWriteDocument({ authorId: 'u1' }, author)).toBe(true)
-    expect(canWriteDocument({ authorId: 'u1' }, other)).toBe(false)
-    expect(canWriteDocument({ authorId: 'u1' }, admin)).toBe(true)
-    expect(canWriteDocument({ authorId: null }, author)).toBe(false)
+    expect(canEditDocumentContent({ authorId: 'u1' }, author)).toBe(true)
+    expect(canEditDocumentContent({ authorId: 'u1' }, other)).toBe(false)
+    expect(canEditDocumentContent({ authorId: 'u1' }, admin)).toBe(false)
+    expect(canEditDocumentContent({ authorId: null }, author)).toBe(false)
+
+    expect(canManageDocumentLifecycle({ authorId: 'u1' }, author)).toBe(true)
+    expect(canManageDocumentLifecycle({ authorId: 'u1' }, other)).toBe(false)
+    expect(canManageDocumentLifecycle({ authorId: 'u1' }, admin)).toBe(true)
   })
 
   it('可见性标签按公开 / 团队 / 个人降级', () => {
@@ -169,5 +179,18 @@ describe('权限工具', () => {
     expect(
       pickSearchSnippet({ highlight: null, snippet: null, summary: null }),
     ).toBe('')
+  })
+
+  it('parseHighlightSegments 拆分 ES 高亮片段并保持潜在脚本为纯文本', () => {
+    expect(parseHighlightSegments('普通<em>高亮</em>文本')).toEqual([
+      { text: '普通', highlighted: false },
+      { text: '高亮', highlighted: true },
+      { text: '文本', highlighted: false },
+    ])
+    expect(parseHighlightSegments('<img src=x><em>命中</em>')).toEqual([
+      { text: '<img src=x>', highlighted: false },
+      { text: '命中', highlighted: true },
+    ])
+    expect(parseHighlightSegments('')).toEqual([])
   })
 })

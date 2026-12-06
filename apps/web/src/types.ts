@@ -66,6 +66,17 @@ export interface DocumentItem {
   createdAt?: string
   updatedAt?: string
   remark?: string | null
+  /** 后端计算的正文可读标记（adminView 全库治理视角下他人私有文档为 false） */
+  contentReadable?: boolean
+}
+
+export interface TransferDocumentResult {
+  id: string
+  title: string
+  previousAuthorId: string | null
+  authorId: string | null
+  authorName: string
+  status: number
 }
 
 export interface SearchHit {
@@ -475,12 +486,13 @@ export interface UserStats {
   commentCount: number
 }
 
-/** 可见范围内的全库概览（首页统计卡；文档总数 = 各分类计数之和） */
+/** 概览统计（首页统计卡；管理员为全库运营统计 all，其余为本人可见范围 visible） */
 export interface DocumentOverviewStats {
   documentCount: number
   viewCount: number
   likeCount: number
   commentCount: number
+  scope?: 'all' | 'visible'
 }
 
 /** 文档分类占比（首页环形图），categoryId 为 null 表示未分类 */

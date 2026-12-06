@@ -49,10 +49,21 @@ interface TreeSelectLabeledValue {
 function toTreeSelect(nodes: PermissionNode[]): PermSelectNode[] {
   return nodes.map((n) => ({
     title: `${n.permissionName} (${n.permissionCode})`,
-    value: n.permissionCode,
-    key: n.permissionCode,
+    value: n.id,
+    key: n.id,
     children: n.children?.length ? toTreeSelect(n.children) : undefined,
   }))
+}
+
+function buildPermNameMap(
+  nodes: PermissionNode[],
+  map = new Map<string, string>(),
+): Map<string, string> {
+  for (const n of nodes) {
+    map.set(n.id, `${n.permissionName} (${n.permissionCode})`)
+    if (n.children?.length) buildPermNameMap(n.children, map)
+  }
+  return map
 }
 
 function toTeamTreeSelect(nodes: TeamTreeNode[]): PermSelectNode[] {
@@ -104,9 +115,14 @@ export default function UsersPage() {
   const [pwdUser, setPwdUser] = useState<UserVO | null>(null)
   const [newPassword, setNewPassword] = useState('')
 
-  // 用户直接赋权（主项目扩展特性）
+  // 用户直接赋权（主项目扩展特性：编辑直接绑定的 permissionIds，同时展示最终生效的 permissionCodes）
   const [permUser, setPermUser] = useState<UserVO | null>(null)
-  const [userPermCodes, setUserPermCodes] = useState<string[]>([])
+  const [userDirectPermValues, setUserDirectPermValues] = useState<
+    Array<string | TreeSelectLabeledValue>
+  >([])
+  const [userEffectivePermCodes, setUserEffectivePermCodes] = useState<string[]>(
+    [],
+  )
 
   // 审核范围配置（按团队 / 分类）
   const [scopeUser, setScopeUser] = useState<UserVO | null>(null)
@@ -256,7 +272,10 @@ export default function UsersPage() {
           placeholder="用户名 / 姓名 / 邮箱"
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          onPressEnter={() => void load(1)}
+          onPressEnter={(e) => {
+            if (e.nativeEvent.isComposing) return
+            void load(1)
+          }}
         />
         <Button onClick={() => void load(1)}>查询</Button>
         <Button
@@ -312,7 +331,13 @@ export default function UsersPage() {
               const isReviewer = row.roleCodes?.includes('ROLE_REVIEWER')
               return (
                 <Space size={12} wrap>
-                  <a onClick={() => openEdit(row)}>编辑</a>
+                  <button
+                    type="button"
+                    className="kh-link-btn"
+                    onClick={() => openEdit(row)}
+                  >
+                    编辑
+                  </button>
                   {isSelf ? (
                     <Tooltip title="不能禁用当前登录账号">
                       <span style={{ color: '#bfbfbf', cursor: 'not-allowed' }}>
@@ -330,41 +355,63 @@ export default function UsersPage() {
                       cancelText="取消"
                       onConfirm={() => void toggleStatus(row)}
                     >
-                      <a>{row.status === 1 ? '禁用' : '启用'}</a>
+                      <button type="button" className="kh-link-btn">
+                        {row.status === 1 ? '禁用' : '启用'}
+                      </button>
                     </Popconfirm>
                   )}
-                  <a
+                  <button
+                    type="button"
+                    className="kh-link-btn"
                     onClick={() => {
                       setPwdUser(row)
                       setNewPassword('')
                     }}
                   >
                     重置密码
-                  </a>
-                  <a
+                  </button>
+                  <button
+                    type="button"
+                    className="kh-link-btn"
                     onClick={() => {
                       setRoleUser(row)
                       setRoleCodes(row.roleCodes || [])
                     }}
                   >
                     分配角色
-                  </a>
+                  </button>
                   {isReviewer && (
-                    <a onClick={() => void openReviewScopes(row)}>审核范围</a>
+                    <button
+                      type="button"
+                      className="kh-link-btn"
+                      onClick={() => void openReviewScopes(row)}
+                    >
+                      审核范围
+                    </button>
                   )}
-                  <a
+                  <button
+                    type="button"
+                    className="kh-link-btn"
                     onClick={async () => {
                       setPermUser(row)
                       try {
                         const res = await userApi.getPermissions(row.id)
-                        setUserPermCodes(res.permissionCodes || [])
+                        const permNameMap = buildPermNameMap(permTree)
+                        setUserEffectivePermCodes(res.permissionCodes || [])
+                        setUserDirectPermValues(
+                          (res.directPermissionIds || []).map((id) => ({
+                            value: id,
+                            label: permNameMap.get(id) || id,
+                          })),
+                        )
                       } catch {
-                        setUserPermCodes([])
+                        setUserEffectivePermCodes([])
+                        setUserDirectPermValues([])
                       }
                     }}
                   >
                     直接授权
-                  </a>
+                  </button>
                   {isSelf ? (
                     <Tooltip title="不能删除当前登录账号">
                       <span style={{ color: '#bfbfbf', cursor: 'not-allowed' }}>
@@ -380,7 +427,12 @@ export default function UsersPage() {
                       cancelText="取消"
                       onConfirm={() => void handleDelete(row)}
                     >
-                      <a style={{ color: '#c53030' }}>删除</a>
+                      <button
+                        type="button"
+                        className="kh-link-btn kh-link-btn--danger"
+                      >
+                        删除
+                      </button>
                     </Popconfirm>
                   )}
                 </Space>
@@ -433,24 +485,29 @@ export default function UsersPage() {
             label="用户名"
             rules={[{ required: true, message: '请输入用户名' }]}
           >
-            <Input placeholder="用户名" />
+            <Input
+              placeholder="用户名"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
           </Form.Item>
           <Form.Item
             name="password"
             label="密码"
             rules={[{ required: true, min: 6, message: '密码至少 6 位' }]}
           >
-            <Input.Password placeholder="初始密码" />
+            <Input.Password placeholder="初始密码" autoComplete="new-password" />
           </Form.Item>
           <Form.Item name="realName" label="姓名">
-            <Input placeholder="真实姓名" />
+            <Input placeholder="真实姓名" autoComplete="off" />
           </Form.Item>
           <Form.Item
             name="email"
             label="邮箱"
             rules={[{ type: 'email', message: '请输入正确的邮箱格式' }]}
           >
-            <Input placeholder="电子邮箱" />
+            <Input type="email" placeholder="电子邮箱" autoComplete="off" />
           </Form.Item>
           <Form.Item name="roleCodes" label="角色">
             <Select
@@ -565,6 +622,7 @@ export default function UsersPage() {
       >
         <Input.Password
           placeholder="新密码至少 6 位"
+          autoComplete="new-password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
         />
@@ -608,12 +666,14 @@ export default function UsersPage() {
       {/* 用户直接赋权弹窗（主项目独有功能） */}
       <Modal
         title={`用户直接赋权 - ${permUser?.username}`}
+        width={560}
         open={Boolean(permUser)}
         onCancel={() => setPermUser(null)}
         onOk={async () => {
           if (!permUser) return
           try {
-            await userApi.assignPermissions(permUser.id, userPermCodes)
+            const ids = normalizeTreeSelectIds(userDirectPermValues)
+            await userApi.assignPermissions(permUser.id, ids)
             message.success('用户独立权限已更新')
             setPermUser(null)
           } catch (error) {
@@ -623,16 +683,56 @@ export default function UsersPage() {
           }
         }}
       >
-        <p style={{ color: '#8c8c8c', marginBottom: 12 }}>
-          除角色绑定的权限外，可为该用户单独追加或定制独立权限码。
-        </p>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title="此处仅管理独立追加给该用户的直接权限（不改动角色本身权限）；文档审核遵循职责分离，需通过分配 ROLE_REVIEWER 角色并配置审核范围生效。"
+        />
+        <div style={{ marginBottom: 12 }}>
+          <div style={{ fontSize: 12, color: '#595959', marginBottom: 6 }}>
+            当前生效权限（角色继承 + 直接赋权）：
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 4,
+              maxHeight: 96,
+              overflowY: 'auto',
+              padding: 8,
+              background: '#fafafa',
+              borderRadius: 6,
+              border: '1px solid #f0f0f0',
+            }}
+          >
+            {userEffectivePermCodes.length ? (
+              userEffectivePermCodes.map((code) => (
+                <Tag
+                  key={code}
+                  color={code === '*' ? 'gold' : 'default'}
+                  style={{ marginInlineEnd: 0 }}
+                >
+                  {code === '*' ? '系统运维通配 (*)' : code}
+                </Tag>
+              ))
+            ) : (
+              <span style={{ color: '#bfbfbf', fontSize: 12 }}>暂无生效权限</span>
+            )}
+          </div>
+        </div>
+        <div style={{ fontSize: 12, color: '#595959', marginBottom: 6 }}>
+          独立直接赋权（父子权限互相独立）：
+        </div>
         <TreeSelect
           treeData={toTreeSelect(permTree)}
-          value={userPermCodes}
-          onChange={setUserPermCodes}
+          value={userDirectPermValues}
+          onChange={setUserDirectPermValues}
           treeCheckable
-          showCheckedStrategy={TreeSelect.SHOW_ALL}
-          placeholder="请选择要直接赋予的权限码"
+          treeCheckStrictly
+          treeDefaultExpandAll
+          allowClear
+          placeholder="未配置独立直接权限（可按需勾选追加）"
           style={{ width: '100%' }}
           maxTagCount={6}
         />
@@ -645,7 +745,7 @@ export default function UsersPage() {
             ? `审核范围配置 - ${scopeUser.realName || scopeUser.username}`
             : '审核范围配置'
         }
-        width={480}
+        size={480}
         open={Boolean(scopeUser)}
         onClose={() => setScopeUser(null)}
         footer={
@@ -662,11 +762,11 @@ export default function UsersPage() {
           </Space>
         }
       >
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={16} style={{ width: '100%' }}>
           <Alert
             type="info"
             showIcon
-            message="负责范围说明"
+            title="负责范围说明"
             description="审核员可审核命中「负责团队」或「负责分类」的待审文档（满足其一即可）；未配置任何范围时其审核队列为空；所有角色均禁止审核自己提交的文档。"
           />
 

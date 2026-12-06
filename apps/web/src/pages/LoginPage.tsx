@@ -110,6 +110,10 @@ export default function LoginPage() {
   const [form] = Form.useForm<{ username: string; password: string; remember?: boolean }>()
   const [loading, setLoading] = useState(false)
 
+  useEffect(() => {
+    document.title = '登录 - Knowledge Hub'
+  }, [])
+
   // 记住账号：进入页面时回填上次登录的用户名
   useEffect(() => {
     const remembered = localStorage.getItem(REMEMBER_KEY)
@@ -171,7 +175,11 @@ export default function LoginPage() {
                 size="large"
                 prefix={<UserOutlined className="kh-login-input-icon" />}
                 placeholder="请输入账号"
+                aria-label="账号"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
               />
             </Form.Item>
             <Form.Item
@@ -182,6 +190,7 @@ export default function LoginPage() {
                 size="large"
                 prefix={<LockOutlined className="kh-login-input-icon" />}
                 placeholder="请输入密码"
+                aria-label="密码"
                 autoComplete="current-password"
               />
             </Form.Item>
@@ -189,12 +198,13 @@ export default function LoginPage() {
               <Form.Item name="remember" valuePropName="checked" noStyle>
                 <Checkbox>记住账号</Checkbox>
               </Form.Item>
-              <a
-                className="kh-login-link"
+              <button
+                type="button"
+                className="kh-link-btn kh-login-link"
                 onClick={() => message.info('请联系系统管理员重置密码')}
               >
                 忘记密码？
-              </a>
+              </button>
             </div>
             <Button
               type="primary"
@@ -208,12 +218,13 @@ export default function LoginPage() {
             </Button>
             <div className="kh-login-register">
               还没有账号？
-              <a
-                className="kh-login-link"
+              <button
+                type="button"
+                className="kh-link-btn kh-login-link"
                 onClick={() => message.info('账号由管理员统一创建，请联系管理员')}
               >
                 立即注册
-              </a>
+              </button>
             </div>
             <div className="kh-login-tip">
               开发环境默认密码均为 <code>123456</code>（可选账号：<code>admin</code> / <code>user</code> / <code>reviewer</code>）

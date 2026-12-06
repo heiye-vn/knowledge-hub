@@ -17,6 +17,10 @@ export default function SharePage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    document.title = title ? `${title} - Knowledge Hub` : '文档分享 - Knowledge Hub'
+  }, [title])
+
+  useEffect(() => {
     shareApi
       .preview(code)
       .then(async (preview) => {
@@ -66,7 +70,7 @@ export default function SharePage() {
               label="访问密码"
               rules={[{ required: true, message: '请输入访问密码' }]}
             >
-              <Input.Password autoFocus />
+              <Input.Password autoFocus autoComplete="off" />
             </Form.Item>
             <Button type="primary" htmlType="submit">
               打开

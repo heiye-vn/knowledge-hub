@@ -43,6 +43,7 @@ import type {
   TaskStatusView,
   TeamItem,
   TeamTreeNode,
+  TransferDocumentResult,
   UserReviewScopesResult,
   UserStats,
   UserVO,
@@ -58,7 +59,7 @@ export const authApi = {
 }
 
 export const documentApi = {
-  list: (query: Record<string, string | number | undefined>) => {
+  list: (query: Record<string, string | number | boolean | undefined>) => {
     const params = new URLSearchParams()
     for (const [k, v] of Object.entries(query)) {
       if (v !== undefined && v !== '') params.set(k, String(v))
@@ -84,6 +85,10 @@ export const documentApi = {
   viewTrend: (days = 7) =>
     get<ViewTrendPoint[]>(`/documents/stats/views?days=${days}`),
   saveDraft: (id: string) => put<DocumentItem>(`/documents/${id}/save-draft`),
+  transferOwnership: (
+    id: string,
+    body: { targetAuthorId: string; reason?: string },
+  ) => post<TransferDocumentResult>(`/documents/${id}/transfer`, body),
   uploadParse: (form: FormData, signal?: AbortSignal) =>
     request<ImportTaskView>('/documents/upload/parse', {
       method: 'POST', body: form, signal,
@@ -356,13 +361,15 @@ export const userApi = {
       roleCodes,
     }),
   getPermissions: (id: string) =>
-    get<{ userId: string; permissionCodes: string[] }>(
+    get<{
+      userId: string
+      permissionCodes: string[]
+      directPermissionIds: string[]
+    }>(`/users/${id}/permissions`),
+  assignPermissions: (id: string, permissionIds: string[]) =>
+    put<{ userId: string; permissionIds: string[] }>(
       `/users/${id}/permissions`,
-    ),
-  assignPermissions: (id: string, permissionCodes: string[]) =>
-    put<{ userId: string; permissionCodes: string[] }>(
-      `/users/${id}/permissions`,
-      { permissionCodes },
+      { permissionIds },
     ),
   getReviewScopes: (id: string) =>
     get<UserReviewScopesResult>(`/users/${id}/review-scopes`),

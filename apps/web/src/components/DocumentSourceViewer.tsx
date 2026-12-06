@@ -198,7 +198,7 @@ export function DocumentSourceViewer({
   useEffect(() => {
     if (loaded?.kind !== 'docx' || !docxHostRef.current) return
     const host = docxHostRef.current
-    host.innerHTML = ''
+    host.replaceChildren()
     let cancelled = false
     setOfficeError(undefined)
 
@@ -217,7 +217,7 @@ export function DocumentSourceViewer({
 
     return () => {
       cancelled = true
-      host.innerHTML = ''
+      host.replaceChildren()
     }
   }, [loaded])
 
@@ -225,7 +225,7 @@ export function DocumentSourceViewer({
   useEffect(() => {
     if (loaded?.kind !== 'pptx' || !pptxHostRef.current) return
     const host = pptxHostRef.current
-    host.innerHTML = ''
+    host.replaceChildren()
     let cancelled = false
     let previewer: { destroy: () => void } | null = null
     setOfficeError(undefined)
@@ -253,7 +253,7 @@ export function DocumentSourceViewer({
       } catch {
         /* 清理忽略 */
       }
-      host.innerHTML = ''
+      host.replaceChildren()
     }
   }, [loaded, compact])
 

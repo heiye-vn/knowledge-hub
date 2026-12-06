@@ -627,18 +627,29 @@ export default function ChatPage() {
               <div
                 key={s.id}
                 className={`kh-chat-session-item${sessionId === s.id ? ' active' : ''}${busy ? ' disabled' : ''}`}
-                onClick={() => switchSession(s.id)}
               >
-                <div className="kh-chat-session-title" title={s.title}>
-                  {s.title}
-                </div>
-                <div className="kh-chat-session-meta">
-                  <span>{formatTime(s.updatedAt)}</span>
-                  <DeleteOutlined
-                    aria-label="删除会话"
-                    onClick={(e) => void onRemove(s.id, e)}
-                  />
-                </div>
+                <button
+                  type="button"
+                  className="kh-chat-session-select"
+                  disabled={busy}
+                  aria-current={sessionId === s.id ? 'true' : undefined}
+                  onClick={() => switchSession(s.id)}
+                >
+                  <div className="kh-chat-session-title" title={s.title}>
+                    {s.title}
+                  </div>
+                  <div className="kh-chat-session-meta">
+                    <span>{formatTime(s.updatedAt)}</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  className="kh-chat-session-del"
+                  aria-label={`删除会话：${s.title}`}
+                  onClick={(e) => void onRemove(s.id, e)}
+                >
+                  <DeleteOutlined aria-hidden />
+                </button>
               </div>
             ))
           )}

@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import * as echarts from 'echarts'
+import { echarts, type EChartsInstance, type EChartsOption } from '../lib/echarts'
 import {
   KG_DOC_NODE_COLOR,
   KG_TAG_NODE_COLOR,
@@ -62,7 +62,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
     ref,
   ) => {
     const containerRef = useRef<HTMLDivElement>(null)
-    const chartRef = useRef<echarts.ECharts | null>(null)
+    const chartRef = useRef<EChartsInstance | null>(null)
     const onNodeClickRef = useRef(onNodeClick)
     const nodesRef = useRef(nodes)
     const highlightedIdxRef = useRef<number | null>(null)
@@ -73,7 +73,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
       zoomIn: () => {
         const chart = chartRef.current
         if (!chart) return
-        const currentOption = chart.getOption() as echarts.EChartsOption
+        const currentOption = chart.getOption() as EChartsOption
         const series = Array.isArray(currentOption.series)
           ? currentOption.series[0]
           : currentOption.series
@@ -87,7 +87,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
       zoomOut: () => {
         const chart = chartRef.current
         if (!chart) return
-        const currentOption = chart.getOption() as echarts.EChartsOption
+        const currentOption = chart.getOption() as EChartsOption
         const series = Array.isArray(currentOption.series)
           ? currentOption.series[0]
           : currentOption.series
@@ -302,7 +302,7 @@ export const ForceGraph = forwardRef<ForceGraphRef, ForceGraphProps>(
             ? 280
             : 240
 
-      const option: echarts.EChartsOption = {
+      const option: EChartsOption = {
         tooltip: {
           trigger: 'item',
           confine: true,

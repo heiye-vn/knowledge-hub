@@ -22,7 +22,7 @@ import { documentApi } from '../api'
 import { ApiError } from '../api/client'
 import type { CommentItem, DocumentItem, ShareLink } from '../types'
 import { useAuth } from '../auth'
-import { canWriteDocument, formatTime, isAdmin } from '../utils'
+import { canEditDocumentContent, formatTime, isAdmin } from '../utils'
 
 /** 文档详情页互动区：点赞、收藏、评论（一层回复）、分享链接管理 */
 export default function DocumentEngagement({
@@ -40,8 +40,7 @@ export default function DocumentEngagement({
   const [shareOpen, setShareOpen] = useState(false)
   const [shares, setShares] = useState<ShareLink[]>([])
   const [shareForm] = Form.useForm()
-  const writable = canWriteDocument(doc, user)
-  const canShare = writable && doc.status === 1
+  const canShare = canEditDocumentContent(doc, user) && doc.status === 1
 
   async function loadComments() {
     try {
@@ -190,13 +189,23 @@ export default function DocumentEngagement({
         renderItem={(item) => (
           <List.Item
             actions={[
-              <a key="reply" onClick={() => setReplyTo(item)}>
+              <button
+                key="reply"
+                type="button"
+                className="kh-link-btn"
+                onClick={() => setReplyTo(item)}
+              >
                 回复
-              </a>,
+              </button>,
               canDelete(item) ? (
-                <a key="delete" onClick={() => void removeComment(item)}>
+                <button
+                  key="delete"
+                  type="button"
+                  className="kh-link-btn kh-link-btn--danger"
+                  onClick={() => void removeComment(item)}
+                >
                   删除
-                </a>
+                </button>
               ) : null,
             ].filter(Boolean)}
           >
@@ -228,7 +237,13 @@ export default function DocumentEngagement({
                           {formatTime(reply.createdAt)}
                         </Typography.Text>
                         {canDelete(reply) ? (
-                          <a onClick={() => void removeComment(reply)}>删除</a>
+                          <button
+                            type="button"
+                            className="kh-link-btn kh-link-btn--danger"
+                            onClick={() => void removeComment(reply)}
+                          >
+                            删除
+                          </button>
                         ) : null}
                       </Space>
                       <div style={{ whiteSpace: 'pre-wrap' }}>{reply.content}</div>
@@ -298,17 +313,21 @@ export default function DocumentEngagement({
             return (
               <List.Item
                 actions={[
-                  <a
+                  <button
                     key="copy"
+                    type="button"
+                    className="kh-link-btn"
                     onClick={() => {
                       void navigator.clipboard.writeText(url)
                       message.success('已复制')
                     }}
                   >
                     复制
-                  </a>,
-                  <a
+                  </button>,
+                  <button
                     key="off"
+                    type="button"
+                    className="kh-link-btn kh-link-btn--danger"
                     onClick={async () => {
                       try {
                         await documentApi.revokeShare(doc.id, item.id)
@@ -324,7 +343,7 @@ export default function DocumentEngagement({
                     }}
                   >
                     关闭
-                  </a>,
+                  </button>,
                 ]}
               >
                 <div style={{ minWidth: 0 }}>

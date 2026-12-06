@@ -3,6 +3,31 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|react-router-dom|scheduler)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-antd',
+              test: /[\\/]node_modules[\\/](antd|@ant-design|@rc-component|rc-)[\\/]/,
+              priority: 25,
+            },
+            {
+              name: 'vendor-markdown',
+              test: /[\\/]node_modules[\\/](react-markdown|remark-|rehype-|katex|unified|mdast-|hast-|micromark)[\\/]/,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     watch: {

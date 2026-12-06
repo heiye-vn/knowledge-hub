@@ -46,7 +46,8 @@ import { useAuth } from '../auth'
 import {
   DOC_STATUS,
   can,
-  canWriteDocument,
+  canEditDocumentContent,
+  canManageDocumentLifecycle,
   flattenTeams,
   formatFileSize,
   formatTime,
@@ -162,9 +163,12 @@ export default function DocumentDetailPage() {
       // 后端对无权文档返回 403，前端据此给出友好空状态
       if (error instanceof ApiError && error.status === 403) {
         setForbidden(true)
-        message.error('无权查看该文档')
+        message.error({ key: 'doc-forbidden', content: '无权查看该文档' })
       } else {
-        message.error(error instanceof ApiError ? error.message : '加载失败')
+        message.error({
+          key: 'doc-load-error',
+          content: error instanceof ApiError ? error.message : '加载失败',
+        })
       }
     } finally {
       setLoading(false)
@@ -303,7 +307,11 @@ export default function DocumentDetailPage() {
       <div className="kh-page">
         <KhEmpty
           icon={forbidden ? 'locked' : 'empty'}
-          description={forbidden ? '无权查看该文档' : '文档不存在或已删除'}
+          description={
+            forbidden
+              ? '无权查看该文档正文（根据权限职责分离策略，他人私有或非可见文档仅开放元数据治理）'
+              : '文档不存在或已删除'
+          }
         >
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/documents')}>
             返回列表
@@ -315,8 +323,11 @@ export default function DocumentDetailPage() {
 
   const status = DOC_STATUS[doc.status]
   const vis = getVisibilityMeta(doc)
-  const writable = can(user, 'document:edit') && canWriteDocument(doc, user)
-  const canDelete = can(user, 'document:delete') && canWriteDocument(doc, user)
+  const editable = can(user, 'document:edit') && canEditDocumentContent(doc, user)
+  const manageable =
+    can(user, 'document:edit') && canManageDocumentLifecycle(doc, user)
+  const canDelete =
+    can(user, 'document:delete') && canManageDocumentLifecycle(doc, user)
   const deleteDescription =
     doc.status === 1
       ? '该文档当前已发布，删除后将立即从搜索、AI 问答与知识图谱中移除。'
@@ -347,7 +358,7 @@ export default function DocumentDetailPage() {
             </div>
           }
           action={
-            writable ? (
+            editable ? (
               <Button
                 size="small"
                 type="primary"
@@ -368,7 +379,7 @@ export default function DocumentDetailPage() {
           返回列表
         </Button>
         <SourceFileAction fileUrl={doc.fileUrl} fileName={doc.fileName ?? doc.title} />
-        {writable && doc.status === 0 ? (
+        {editable && doc.status === 0 ? (
           <Button
             icon={<EditOutlined />}
             onClick={() => navigate(`/documents/${id}/edit`)}
@@ -376,7 +387,7 @@ export default function DocumentDetailPage() {
             编辑
           </Button>
         ) : null}
-        {writable ? (
+        {editable ? (
           <Button
             icon={<KhIcon name="version" size={16} />}
             onClick={() => navigate(`/documents/${id}/versions`)}
@@ -392,7 +403,7 @@ export default function DocumentDetailPage() {
             审核记录（{reviewHistory.length}）
           </Button>
         ) : null}
-        {writable && doc.status === 0 ? (
+        {editable && doc.status === 0 ? (
           <Button
             type="primary"
             icon={<KhIcon name="publish" size={16} />}
@@ -411,11 +422,13 @@ export default function DocumentDetailPage() {
             发布
           </Button>
         ) : null}
-        {writable && doc.status === 1 ? (
+        {editable && doc.status === 1 ? (
+          <Button icon={<EyeOutlined />} onClick={openVisibilityModal}>
+            调整可见性
+          </Button>
+        ) : null}
+        {manageable && doc.status === 1 ? (
           <>
-            <Button icon={<EyeOutlined />} onClick={openVisibilityModal}>
-              调整可见性
-            </Button>
             <Popconfirm
               title="确认下架为草稿？"
               description="下架后将变为草稿并暂时移出搜索与 AI 问答索引，修改完成后可重新发布。"
@@ -433,7 +446,9 @@ export default function DocumentDetailPage() {
                 }
               }}
             >
-              <Button icon={<RollbackOutlined />}>下架编辑</Button>
+              <Button icon={<RollbackOutlined />}>
+                {editable ? '下架编辑' : '下架回草稿'}
+              </Button>
             </Popconfirm>
             <Popconfirm
               title="确认归档该文档？"
@@ -482,7 +497,7 @@ export default function DocumentDetailPage() {
             </Button>
           </Popconfirm>
         ) : null}
-        {writable && doc.status === 3 ? (
+        {manageable && doc.status === 3 ? (
           <Popconfirm
             title="确认撤回提审？"
             description="撤回后将关闭当前待审任务并退回草稿，可继续编辑或删除。"
@@ -551,7 +566,7 @@ export default function DocumentDetailPage() {
           </Tag>
           {doc.categoryName ? <Tag>{doc.categoryName}</Tag> : null}
           {doc.version ? (
-            writable ? (
+            editable ? (
               <Tooltip title="查看版本历史">
                 <Tag
                   color="geekblue"

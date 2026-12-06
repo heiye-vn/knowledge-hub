@@ -76,9 +76,7 @@ export function isAdmin(user: AuthUser | null) {
 }
 
 export function isReviewer(user: AuthUser | null) {
-  return Boolean(
-    user?.roles.includes('ROLE_ADMIN') || user?.roles.includes('ROLE_REVIEWER'),
-  )
+  return Boolean(user?.roles.includes('ROLE_REVIEWER'))
 }
 
 export function displayName(user: AuthUser | null) {
@@ -108,6 +106,33 @@ export function safeHighlight(html?: string) {
     .replace(/&lt;\/em&gt;/g, '</em>')
 }
 
+export interface HighlightSegment {
+  text: string
+  highlighted: boolean
+}
+
+/** 将 ES 返回的 <em> 高亮串拆分为纯文本/高亮片段，供 React 直接渲染（无需 dangerouslySetInnerHTML） */
+export function parseHighlightSegments(input?: string): HighlightSegment[] {
+  if (!input) return []
+  const segments: HighlightSegment[] = []
+  const pattern = /<em>([\s\S]*?)<\/em>/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(input)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ text: input.slice(lastIndex, match.index), highlighted: false })
+    }
+    if (match[1]) {
+      segments.push({ text: match[1], highlighted: true })
+    }
+    lastIndex = pattern.lastIndex
+  }
+  if (lastIndex < input.length) {
+    segments.push({ text: input.slice(lastIndex), highlighted: false })
+  }
+  return segments
+}
+
 /** 通用 HTML 转义：拼入 tooltip 等 HTML 字符串前必须处理用户/模型可控文本 */
 export function escapeHtml(value: string) {
   return value
@@ -118,8 +143,17 @@ export function escapeHtml(value: string) {
     .replace(/'/g, '&#39;')
 }
 
-/** 写权限守卫：系统管理员或作者本人可编辑/删除/发布 */
-export function canWriteDocument(
+/** 正文编辑 / 发布 / 版本 / 分享守卫：仅文档作者本人（SoD：剥离管理员默认内容编辑权） */
+export function canEditDocumentContent(
+  doc: { authorId?: string | null },
+  user?: AuthUser | null,
+): boolean {
+  if (!user) return false
+  return Boolean(doc.authorId && user.userId === doc.authorId)
+}
+
+/** 生命周期治理守卫（下架回草稿 / 归档 / 删除 / 撤回提审）：作者本人或系统管理员 */
+export function canManageDocumentLifecycle(
   doc: { authorId?: string | null },
   user?: AuthUser | null,
 ): boolean {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BellOutlined,
   MenuFoldOutlined,
@@ -172,28 +172,35 @@ export default function AppLayout() {
 
   const routeMeta = resolveRouteMeta(location.pathname)
 
+  useEffect(() => {
+    document.title =
+      routeMeta.title === 'Knowledge Hub'
+        ? 'Knowledge Hub - 企业级知识库与智能问答系统'
+        : `${routeMeta.title} - Knowledge Hub`
+  }, [routeMeta.title])
+
   const renderNavItem = (entry: NavEntry) => {
     const active = isActive(entry)
-    const button = (
-      <button
+    const link = (
+      <Link
         key={entry.key}
-        type="button"
+        to={entry.key}
         className={`kh-nav-item${active ? ' is-active' : ''}`}
         aria-current={active ? 'page' : undefined}
-        onClick={() => navigate(entry.key)}
+        aria-label={collapsed ? entry.label : undefined}
       >
         <KhIcon name={entry.icon} size={16} />
         {!collapsed ? <span className="kh-nav-label">{entry.label}</span> : null}
-      </button>
+      </Link>
     )
     if (collapsed) {
       return (
         <Tooltip key={entry.key} title={entry.label} placement="right">
-          {button}
+          {link}
         </Tooltip>
       )
     }
-    return button
+    return link
   }
 
   return (
@@ -207,10 +214,11 @@ export default function AppLayout() {
         collapsed={collapsed}
         trigger={null}
       >
-        <div
+        <Link
+          to="/dashboard"
           className="kh-brand-bar"
+          aria-label="Knowledge Hub 返回数据概览"
           title="返回数据概览"
-          onClick={() => navigate('/dashboard')}
         >
           <BrandLogo size={28} />
           {!collapsed ? (
@@ -219,7 +227,7 @@ export default function AppLayout() {
               <span className="kh-brand-sub">企业知识库</span>
             </div>
           ) : null}
-        </div>
+        </Link>
 
         <nav className="kh-nav-scroll" aria-label="主导航">
           <div className="kh-nav-group">
@@ -249,17 +257,16 @@ export default function AppLayout() {
         <div className="kh-nav-footer">
           <div className="kh-nav-footer-tools">
             <Tooltip title="消息通知" placement={collapsed ? 'right' : 'top'}>
-              <button
-                type="button"
+              <Link
+                to="/notifications"
                 className={`kh-nav-tool-btn${location.pathname.startsWith('/notifications') ? ' is-active' : ''}`}
                 aria-label="消息通知"
-                onClick={() => navigate('/notifications')}
               >
                 <Badge count={unread} size="small" offset={[2, -2]}>
                   <BellOutlined />
                 </Badge>
                 {!collapsed ? <span>消息通知</span> : null}
-              </button>
+              </Link>
             </Tooltip>
             <Tooltip
               title={collapsed ? '展开导航' : '收起导航'}

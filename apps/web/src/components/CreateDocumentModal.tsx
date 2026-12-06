@@ -113,7 +113,7 @@ export function CreateDocumentModal({
       title="在线新建文档"
       width={760}
       centered
-      maskClosable={!submitting}
+      mask={{ closable: !submitting }}
       closable={!submitting}
       okText="保存草稿"
       cancelText="取消"

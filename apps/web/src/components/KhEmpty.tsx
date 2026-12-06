@@ -20,7 +20,7 @@ export function KhEmpty({
   return (
     <Empty
       image={<KhIcon name={icon} size={size} color="#bfbfbf" />}
-      imageStyle={{ height: 'auto', display: 'flex', justifyContent: 'center' }}
+      styles={{ image: { height: 'auto', display: 'flex', justifyContent: 'center' } }}
       description={description}
     >
       {children}
