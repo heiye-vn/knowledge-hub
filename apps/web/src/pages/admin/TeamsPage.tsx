@@ -14,6 +14,7 @@ import {
 } from 'antd'
 import { teamApi, userApi } from '../../api'
 import { ApiError } from '../../api/client'
+import CopyableCell from '../../components/CopyableCell'
 import type { TeamItem } from '../../types'
 
 interface MemberRow {
@@ -155,6 +156,8 @@ export default function TeamsPage() {
         </Button>
       </Space>
       <Table
+        className="kh-admin-table"
+        tableLayout="fixed"
         rowKey="id"
         dataSource={items}
         pagination={{
@@ -164,11 +167,19 @@ export default function TeamsPage() {
           onChange: (p) => void load(p),
         }}
         columns={[
-          { title: '名称', dataIndex: 'teamName' },
+          {
+            title: '名称',
+            dataIndex: 'teamName',
+            width: 148,
+            ellipsis: true,
+          },
           {
             title: '编码',
             dataIndex: 'teamCode',
-            render: (v?: string | null) => v || '-',
+            width: 164,
+            render: (v?: string | null) => (
+              <CopyableCell value={v} copyLabel="团队编码" mono />
+            ),
           },
           {
             title: '说明',
@@ -178,22 +189,25 @@ export default function TeamsPage() {
           {
             title: '成员数',
             dataIndex: 'memberCount',
-            width: 100,
+            width: 88,
             render: (v?: number) => v ?? 0,
           },
           {
             title: '状态',
             dataIndex: 'status',
-            width: 96,
+            width: 84,
             render: (s?: number) => (
-              <Tag color={(s ?? 1) === 1 ? 'success' : 'default'}>
+              <Tag
+                color={(s ?? 1) === 1 ? 'success' : 'default'}
+                style={{ marginInlineEnd: 0 }}
+              >
                 {(s ?? 1) === 1 ? '启用' : '禁用'}
               </Tag>
             ),
           },
           {
             title: '操作',
-            width: 220,
+            width: 196,
             render: (_: unknown, row: TeamItem) => (
               <Space size={12}>
                 <button
@@ -364,9 +378,34 @@ export default function TeamsPage() {
           dataSource={members}
           pagination={false}
           columns={[
-            { title: '用户名', dataIndex: 'username' },
-            { title: '姓名', dataIndex: 'realName' },
-            { title: '角色', dataIndex: 'memberRole' },
+            {
+              title: '用户名',
+              dataIndex: 'username',
+              width: 160,
+              render: (v?: string) => (
+                <CopyableCell value={v} copyLabel="用户名" />
+              ),
+            },
+            {
+              title: '姓名',
+              dataIndex: 'realName',
+              width: 120,
+              ellipsis: true,
+              render: (v?: string) => v || '-',
+            },
+            {
+              title: '职务',
+              dataIndex: 'memberRole',
+              width: 100,
+              render: (v?: string) =>
+                v === 'leader' ? (
+                  <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                    负责人
+                  </Tag>
+                ) : (
+                  <Tag style={{ marginInlineEnd: 0 }}>成员</Tag>
+                ),
+            },
             {
               title: '操作',
               width: 80,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Alert,
   Button,
@@ -25,6 +25,7 @@ import {
 } from '../../api'
 import { ApiError } from '../../api/client'
 import { useAuth } from '../../auth'
+import CopyableCell from '../../components/CopyableCell'
 import type {
   CategoryNode,
   PermissionNode,
@@ -139,6 +140,11 @@ export default function UsersPage() {
 
   const [createForm] = Form.useForm()
   const [editForm] = Form.useForm()
+
+  const roleNameMap = useMemo(
+    () => new Map(roles.map((r) => [r.roleCode, r.roleName])),
+    [roles],
+  )
 
   async function load(nextPage = page) {
     setLoading(true)
@@ -289,6 +295,8 @@ export default function UsersPage() {
         </Button>
       </Space>
       <Table
+        className="kh-admin-table"
+        tableLayout="fixed"
         rowKey="id"
         loading={loading}
         dataSource={items}
@@ -299,38 +307,77 @@ export default function UsersPage() {
           onChange: (p) => void load(p),
         }}
         columns={[
-          { title: '用户名', dataIndex: 'username' },
-          { title: '姓名', dataIndex: 'realName', render: (v?: string | null) => v || '-' },
-          { title: '邮箱', dataIndex: 'email', render: (v?: string | null) => v || '-' },
+          {
+            title: '用户名',
+            dataIndex: 'username',
+            width: 122,
+            render: (v?: string | null) => (
+              <CopyableCell value={v} copyLabel="用户名" />
+            ),
+          },
+          {
+            title: '姓名',
+            dataIndex: 'realName',
+            width: 92,
+            ellipsis: true,
+            render: (v?: string | null) => v || '-',
+          },
+          {
+            title: '邮箱',
+            dataIndex: 'email',
+            render: (v?: string | null) => (
+              <CopyableCell value={v} copyLabel="邮箱" />
+            ),
+          },
           {
             title: '角色',
             dataIndex: 'roleCodes',
+            width: 150,
             render: (codes: string[]) =>
-              codes?.map((c) => (
-                <Tag color="blue" key={c}>
-                  {c}
-                </Tag>
-              )),
+              codes?.length ? (
+                <Space size={[4, 4]} wrap>
+                  {codes.map((c) => {
+                    const label = roleNameMap.get(c) || c
+                    return (
+                      <Tooltip key={c} title={label !== c ? c : undefined}>
+                        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                          {label}
+                        </Tag>
+                      </Tooltip>
+                    )
+                  })}
+                </Space>
+              ) : (
+                '-'
+              ),
           },
           {
             title: '状态',
             dataIndex: 'status',
-            width: 88,
+            width: 68,
             render: (s: number) => (
-              <Tag color={s === 1 ? 'success' : 'default'}>
+              <Tag
+                color={s === 1 ? 'success' : 'default'}
+                style={{ marginInlineEnd: 0 }}
+              >
                 {s === 1 ? '启用' : '禁用'}
               </Tag>
             ),
           },
-          { title: '最近登录', dataIndex: 'lastLoginAt', width: 168, render: formatTime },
+          {
+            title: '最近登录',
+            dataIndex: 'lastLoginAt',
+            width: 138,
+            render: formatTime,
+          },
           {
             title: '操作',
-            width: 400,
+            width: 384,
             render: (_: unknown, row: UserVO) => {
               const isSelf = row.id === currentUser?.userId
               const isReviewer = row.roleCodes?.includes('ROLE_REVIEWER')
               return (
-                <Space size={12} wrap>
+                <Space size={[8, 4]} wrap className="kh-table-actions">
                   <button
                     type="button"
                     className="kh-link-btn"

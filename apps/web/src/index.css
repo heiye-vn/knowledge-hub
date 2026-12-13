@@ -5124,6 +5124,79 @@ tr.kh-locate-highlight th {
   padding-inline: 10px;
 }
 
+.kh-admin-table .ant-table-thead > tr > th,
+.kh-admin-table .ant-table-tbody > tr > td {
+  padding-inline: 12px;
+}
+
+.kh-table-actions .kh-link-btn {
+  font-size: 13px;
+}
+
+.kh-copy-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+
+.kh-copy-cell__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kh-copy-cell__text--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+
+.kh-copy-cell__btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--kh-text-3, #8c8c8c);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.kh-copy-cell__btn:hover {
+  color: var(--kh-primary);
+  background: rgba(29, 78, 216, 0.08);
+}
+
+.kh-copy-cell__btn:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--kh-primary);
+  outline-offset: 1px;
+}
+
+.kh-copy-cell:hover .kh-copy-cell__btn,
+.kh-copy-cell:focus-within .kh-copy-cell__btn,
+.ant-table-cell:hover .kh-copy-cell__btn,
+.kh-copy-cell__btn--copied {
+  opacity: 1;
+}
+
+.kh-copy-cell__btn--copied,
+.kh-copy-cell__btn--copied:hover {
+  color: var(--kh-success, #16a34a);
+  background: rgba(22, 163, 74, 0.08);
+}
+
 .kh-audit-content {
   overflow-wrap: anywhere;
   word-break: break-word;

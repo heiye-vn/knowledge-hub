@@ -17,6 +17,7 @@ import {
 import type { TreeDataNode } from 'antd'
 import { permissionApi, roleApi } from '../../api'
 import { ApiError } from '../../api/client'
+import CopyableCell from '../../components/CopyableCell'
 import type { PermissionNode, RoleItem } from '../../types'
 
 const BUILTIN_ROLE_CODES = new Set(['ROLE_ADMIN', 'ROLE_REVIEWER', 'ROLE_USER'])
@@ -90,22 +91,34 @@ export default function RolesPage() {
         新建角色
       </Button>
       <Table
+        className="kh-admin-table"
+        tableLayout="fixed"
         rowKey="id"
         dataSource={items}
         columns={[
           {
             title: '角色名称',
             dataIndex: 'roleName',
+            width: 184,
             render: (name: string, row: RoleItem) => (
               <Space size={8}>
                 <span>{name}</span>
                 {BUILTIN_ROLE_CODES.has(row.roleCode) ? (
-                  <Tag color="geekblue">系统预置</Tag>
+                  <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                    系统预置
+                  </Tag>
                 ) : null}
               </Space>
             ),
           },
-          { title: '角色编码', dataIndex: 'roleCode' },
+          {
+            title: '角色编码',
+            dataIndex: 'roleCode',
+            width: 176,
+            render: (v?: string | null) => (
+              <CopyableCell value={v} copyLabel="角色编码" mono />
+            ),
+          },
           {
             title: '说明',
             dataIndex: 'description',
@@ -114,16 +127,19 @@ export default function RolesPage() {
           {
             title: '状态',
             dataIndex: 'status',
-            width: 96,
+            width: 84,
             render: (s?: number) => (
-              <Tag color={(s ?? 1) === 1 ? 'success' : 'default'}>
+              <Tag
+                color={(s ?? 1) === 1 ? 'success' : 'default'}
+                style={{ marginInlineEnd: 0 }}
+              >
                 {(s ?? 1) === 1 ? '启用' : '禁用'}
               </Tag>
             ),
           },
           {
             title: '操作',
-            width: 220,
+            width: 210,
             render: (_: unknown, row: RoleItem) => {
               const builtin = BUILTIN_ROLE_CODES.has(row.roleCode)
               return (
