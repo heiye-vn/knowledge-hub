@@ -126,6 +126,7 @@ services:
   # SMTP 7525 / Web 7585：应用把邮件发到这里，浏览器打开 7585 查看，零真实发信
   mailhog:
     image: mailhog/mailhog:latest
+    platform: linux/amd64 # 官方仅提供 amd64 镜像，显式声明以消除 arm64 宿主机告警
     container_name: knowledge_hub_mailhog
     restart: unless-stopped
     ports:
