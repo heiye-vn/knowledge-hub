@@ -421,9 +421,9 @@ export const teamApi = {
   remove: (id: string) => del<{ message: string }>(`/teams/${id}`),
   members: (id: string) => get<unknown[]>(`/teams/${id}/members`),
   addMembers: (id: string, userIds: string[]) =>
-    post<unknown>(`/teams/${id}/members`, userIds),
+    post<unknown>(`/teams/${id}/members`, { userIds }),
   removeMembers: (id: string, userIds: string[]) =>
-    del<unknown>(`/teams/${id}/members`, userIds),
+    del<unknown>(`/teams/${id}/members`, { userIds }),
 }
 
 export const indexingApi = {
