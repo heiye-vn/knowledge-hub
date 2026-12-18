@@ -75,7 +75,7 @@ export class FileParserService {
       default:
         markdown = await parseImageWithVlm(file.buffer, extension, {
           apiKey: this.config.get<string>('VLM_API_KEY'),
-          model: this.config.get<string>('VLM_MODEL') || 'qwen3.8-flash',
+          model: this.config.get<string>('VLM_MODEL') || 'qwen4-max',
           baseUrl: this.config.get<string>('VLM_BASE_URL'),
           timeoutMs: Number(this.config.get('VLM_TIMEOUT_MS', 60000)),
         });

@@ -62,7 +62,7 @@ describe('image.parser (离线 Mock 纯单测，0 Token 消耗)', () => {
 
     const result = await parseImageWithVlm(fakeBuffer, 'png', {
       apiKey: 'sk-vlm-test',
-      model: 'qwen3.8-flash',
+      model: 'qwen4-max',
       baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     });
 
@@ -76,7 +76,7 @@ describe('image.parser (离线 Mock 纯单测，0 Token 消耗)', () => {
     });
 
     const body = JSON.parse(capturedOptions?.body as string);
-    expect(body.model).toBe('qwen3.8-flash');
+    expect(body.model).toBe('qwen4-max');
     expect(body.messages).toHaveLength(2);
     expect(body.messages[0].role).toBe('system');
     expect(body.messages[1].role).toBe('user');

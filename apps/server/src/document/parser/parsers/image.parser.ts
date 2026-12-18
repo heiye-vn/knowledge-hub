@@ -6,7 +6,7 @@ const logger = new Logger('ImageParser');
 export interface VlmParserOptions {
   /** 视觉模型专用 API Key（强制要求传入，若未配置则抛错，绝不回退到其他 Key） */
   apiKey?: string;
-  /** 视觉模型名称，默认 qwen3.8-flash */
+  /** 视觉模型名称，默认 qwen4-max */
   model?: string;
   /** 兼容端点 Base URL，默认 https://dashscope.aliyuncs.com/compatible-mode/v1 */
   baseUrl?: string;
@@ -60,7 +60,7 @@ export async function parseImageWithVlm(
     );
   }
 
-  const model = options.model || 'qwen3.8-flash';
+  const model = options.model || 'qwen4-max';
   const baseUrl = (
     options.baseUrl || 'https://dashscope.aliyuncs.com/compatible-mode/v1'
   ).replace(/\/+$/, '');

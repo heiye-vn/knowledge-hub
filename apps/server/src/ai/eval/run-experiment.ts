@@ -3,10 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import {
-  Logger,
-  type INestApplicationContext,
-} from '@nestjs/common';
+import { Logger, type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { LangfuseClient } from '@langfuse/client';
 import { AppModule } from '../../app.module.js';
@@ -186,29 +183,25 @@ async function main(): Promise<void> {
       langfuse = new LangfuseClient();
       // 评估器只回放 task 阶段已算好的分数，不再用脱敏后的 output 重跑 Judge。
       const replayEvaluators = BASE_EVALUATORS.map(
-        (_evaluator, index) =>
-          async (args: EvalArgs) => {
-            const id = (args.metadata as { id?: string } | undefined)?.id;
-            const score = id ? scores.get(id)?.[index] : undefined;
-            if (!score) {
-              logger.warn(
-                `评测分数缓存缺失：id=${id ?? '-'}, index=${index}`,
-              );
-              return [];
-            }
-            if (score.value == null) return [];
-            return {
-              name: score.name,
-              value: score.value,
-              ...(isTraceContentEnabled() ? { comment: score.comment } : {}),
-            };
-          },
+        (_evaluator, index) => async (args: EvalArgs) => {
+          const id = (args.metadata as { id?: string } | undefined)?.id;
+          const score = id ? scores.get(id)?.[index] : undefined;
+          if (!score) {
+            logger.warn(`评测分数缓存缺失：id=${id ?? '-'}, index=${index}`);
+            return [];
+          }
+          if (score.value == null) return [];
+          return {
+            name: score.name,
+            value: score.value,
+            ...(isTraceContentEnabled() ? { comment: score.comment } : {}),
+          };
+        },
       );
       const experimentData = buildExperimentData(items);
       const result = await langfuse.experiment.run({
         name: 'agentic-rag',
-        description:
-          'Agent 路由 / 工具 / 全轮次检索 / 改写收益 / 拒答与忠实度',
+        description: 'Agent 路由 / 工具 / 全轮次检索 / 改写收益 / 拒答与忠实度',
         data: experimentData,
         task: ((params: {
           input: { question: string };
@@ -253,7 +246,7 @@ async function main(): Promise<void> {
       gitCommit: gitCommit(),
       datasetVersion: dataset.version,
       modelConfig: {
-        llmModel: process.env.LLM_MODEL ?? 'qwen3.8-flash',
+        llmModel: process.env.LLM_MODEL ?? 'qwen4-max',
         embeddingModel:
           process.env.EMBEDDING_MODEL ?? 'qwen3.7-text-embedding-flash',
         judgeModel: process.env.EVAL_JUDGE_MODEL ?? process.env.LLM_MODEL ?? '',
@@ -264,8 +257,7 @@ async function main(): Promise<void> {
     });
 
     const reportPath = resolve(
-      process.env.EVAL_REPORT_PATH ??
-        'eval-reports/agentic-rag-latest.json',
+      process.env.EVAL_REPORT_PATH ?? 'eval-reports/agentic-rag-latest.json',
     );
     await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, JSON.stringify(report, null, 2), 'utf8');

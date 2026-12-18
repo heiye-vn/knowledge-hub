@@ -1,12 +1,12 @@
-# 图片类文档多模态解析（VLM Qwen3.8-Flash）实施计划
+# 图片类文档多模态解析（VLM qwen4-max）实施计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 为 knowledge-hub 接入图片类文档解析能力（支持 `.png`, `.jpg`, `.jpeg`, `.webp`），使用视觉模型 `qwen3.8-flash` 提取结构化 Markdown 正文与图意摘要，并严格采用独立的 `VLM_API_KEY` 鉴权。
+**Goal:** 为 knowledge-hub 接入图片类文档解析能力（支持 `.png`, `.jpg`, `.jpeg`, `.webp`），使用视觉模型 `qwen4-max` 提取结构化 Markdown 正文与图意摘要，并严格采用独立的 `VLM_API_KEY` 鉴权。
 
 **Architecture:** 在 `document/parser/parsers/` 中新增 `image.parser.ts` 专职负责将图片 Buffer 编码为 Base64 Data URL 并请求兼容 OpenAI 格式的多模态端点；在 `file-parser.service.ts` 中注册图片扩展名并由 NestJS `ConfigService` 注入独立环境变量 `VLM_API_KEY`；解析生成的 Markdown 正文与原图直链无缝复用单库 PostgreSQL 双表落库及下游 RAG / KG 管线。
 
-**Tech Stack:** NestJS 12, TypeScript, 原生 Fetch API (带 AbortSignal 超时), Qwen3.8-Flash (兼容 OpenAI Vision 格式), Vitest
+**Tech Stack:** NestJS 12, TypeScript, 原生 Fetch API (带 AbortSignal 超时), qwen4-max (兼容 OpenAI Vision 格式), Vitest
 
 ---
 
@@ -14,7 +14,7 @@
 
 1. **API Key 严格隔离**：必须从 `ConfigService` 读取 `VLM_API_KEY`，**严禁回退或静默复用 `DASHSCOPE_API_KEY` / `LLM_API_KEY`**。未配置时明确提示错误。
 2. **端点与模型可配置**：
-   - `VLM_MODEL`：默认 `qwen3.8-flash`
+   - `VLM_MODEL`：默认 `qwen4-max`
    - `VLM_BASE_URL`：默认 `https://dashscope.aliyuncs.com/compatible-mode/v1`
    - `VLM_TIMEOUT_MS`：默认 `60000` (60秒)
 3. **零引入冗余依赖**：利用 Node.js 18+ 原生 `fetch` 与 `AbortSignal.timeout()` 进行 HTTP 通信，保持依赖精简。

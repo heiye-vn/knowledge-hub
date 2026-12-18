@@ -40,7 +40,7 @@
 | [document-review-status.md](./document-review-status.md) | 功能模块 · 文档审核与四状态流转 | 2026-09-24 | **索引唯一入口是 Published**；审核流水与状态同事务、索引放事务外（失败可用 reindex 兜底）；待审唯一性必须下沉到部分唯一索引 |
 | [kh-icons.md](./kh-icons.md) | 功能模块 · kh-icons 图标体系接入 | 2026-11-12 | **≤16px 必须开 `compact`**（small 变体 + 描边 2.1，否则 0.93px 亚像素发灰）；AntD Menu iconSize=fontSize=14；过程条节点换图标按中心重算坐标；`extFromName` 未知回退 md 导致图片被标成 MD |
 | [dashboard-metrics.md](./dashboard-metrics.md) | 功能模块 · 首页仪表盘与可观测性（浏览埋点 + 审计日志） | 2026-11-12 | **ECharts 容器不能随 loading 卸载**（React removeChild 崩溃白屏）；统计接口必须复用 `applyVisibility`，否则数量侧信道泄露私有文档；文档总数 = 分类合计同源；软删文档计数坑 |
-| [image-document-parser.md](./image-document-parser.md) | 功能模块 · 图片文档多模态解析（VLM Qwen3.8-Flash） | 2026-09-24 | **VLM vs PaddleOCR**；Base64 避开内网访问壁垒；`VLM_API_KEY` 严格隔离；单测 Mock 保证 **0 Token 消耗** |
+| [image-document-parser.md](./image-document-parser.md) | 功能模块 · 图片文档多模态解析（VLM qwen4-max） | 2026-09-24 | **VLM vs PaddleOCR**；Base64 避开内网访问壁垒；`VLM_API_KEY` 严格隔离；单测 Mock 保证 **0 Token 消耗** |
 | [document-import-mineru.md](./document-import-mineru.md) | 功能模块 · 文档导入（MinerU 扫描件 + 持久化异步任务） | 2026-10-28 | **云端 MinerU 是 HTTP 服务**；扫描件显式 OCR；POST 无幂等键不可盲目重提；资源加密 + 鉴权读取；上下文保留完整块 |
 | [dual-storage-mode.md](./dual-storage-mode.md) | 功能模块 · 对象存储双模式（阿里云 OSS 与本地 RustFS） | 2026-09-24 | **零额外依赖（复用 S3 SDK）**；Virtual-Hosted 规范直链与 CDN；门面路由与历史代理兼容 |
 | [authentication.md](./authentication.md) | 功能模块 · 用户鉴权（JWT 双令牌 + 全局守卫） | 2026-09-25 | **双令牌独立密钥**；登出吊销 Redis 黑名单（ioredis v6 无 waitUntilReady）；全局守卫「最小标注」原则；审核人从令牌取，不信前端 |

@@ -6,13 +6,7 @@ import { ChatOpenAI } from '@langchain/openai';
 
 /** LLM 调用用途，对应不同的默认温度、超时与可选分用途模型变量 */
 export type LlmPurpose =
-  | 'chat'
-  | 'route'
-  | 'rewrite'
-  | 'compress'
-  | 'memory'
-  | 'kg_extract'
-  | 'judge';
+  'chat' | 'route' | 'rewrite' | 'compress' | 'memory' | 'kg_extract' | 'judge';
 
 /** 兼容 Nest ConfigService 与测试夹具的配置读取接口 */
 export type ConfigGetter = {
@@ -36,7 +30,7 @@ export type ChatModelOverrides = {
 
 export const DEFAULT_LLM_BASE_URL =
   'https://dashscope.aliyuncs.com/compatible-mode/v1';
-export const DEFAULT_LLM_MODEL = 'qwen3.8-flash';
+export const DEFAULT_LLM_MODEL = 'qwen4-max';
 
 /** 按用途覆盖模型名称的可选环境变量（未配置时自动回退 LLM_MODEL） */
 export const PURPOSE_MODEL_ENV: Record<LlmPurpose, string> = {
@@ -214,4 +208,3 @@ export function createChatOpenAI(
 
   return new ChatOpenAI(options);
 }
-

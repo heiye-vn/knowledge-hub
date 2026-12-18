@@ -8,14 +8,16 @@ import { LlmUsageEntity } from './entities/llm-usage.entity.js';
 import { runWithLlmUsageContext } from './llm-usage-context.js';
 import { LlmUsageService } from './llm-usage.service.js';
 
-function makeService(opts: {
-  quota?: string;
-  redisAvailable?: boolean;
-  redisUsed?: string | null;
-  insertError?: Error;
-  rawQueries?: Array<Record<string, unknown>[]>;
-  users?: Array<{ id: string; username: string; realName: string | null }>;
-} = {}) {
+function makeService(
+  opts: {
+    quota?: string;
+    redisAvailable?: boolean;
+    redisUsed?: string | null;
+    insertError?: Error;
+    rawQueries?: Array<Record<string, unknown>[]>;
+    users?: Array<{ id: string; username: string; realName: string | null }>;
+  } = {},
+) {
   const inserted: Array<Record<string, unknown>> = [];
   const rawQueue = [...(opts.rawQueries ?? [[], [], [], []])];
 
@@ -72,32 +74,35 @@ function makeService(opts: {
 describe('LlmUsageService', () => {
   it('注册工厂回调后，通过真实 usage_metadata 采集并落库、累加 Redis 日额度', async () => {
     const { service, redis, inserted } = makeService();
-    const cb = service.createCallbackHandler('chat', 'qwen3.8-flash');
+    const cb = service.createCallbackHandler('chat', 'qwen4-max');
 
-    await runWithLlmUsageContext({ userId: '1001', sessionId: '8001' }, async () => {
-      cb.handleLLMStart?.({} as never, ['你是助手\n你好'], 'run-1');
-      cb.handleLLMEnd?.(
-        {
-          llmOutput: {
-            tokenUsage: {
-              promptTokens: 120,
-              completionTokens: 45,
-              totalTokens: 165,
+    await runWithLlmUsageContext(
+      { userId: '1001', sessionId: '8001' },
+      async () => {
+        cb.handleLLMStart?.({} as never, ['你是助手\n你好'], 'run-1');
+        cb.handleLLMEnd?.(
+          {
+            llmOutput: {
+              tokenUsage: {
+                promptTokens: 120,
+                completionTokens: 45,
+                totalTokens: 165,
+              },
             },
+            generations: [[{ text: '你好，请问有什么可以帮您？' }]],
           },
-          generations: [[{ text: '你好，请问有什么可以帮您？' }]],
-        },
-        'run-1',
-      );
-      await new Promise((r) => setTimeout(r, 0));
-    });
+          'run-1',
+        );
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    );
 
     expect(inserted).toHaveLength(1);
     expect(inserted[0]).toMatchObject({
       userId: '1001',
       sessionId: '8001',
       purpose: 'chat',
-      model: 'qwen3.8-flash',
+      model: 'qwen4-max',
       promptTokens: 120,
       completionTokens: 45,
       totalTokens: 165,
@@ -152,7 +157,7 @@ describe('LlmUsageService', () => {
     const { service, em, inserted } = makeService({
       insertError: new Error('pg down'),
     });
-    const cb = service.createCallbackHandler('chat', 'qwen3.8-flash');
+    const cb = service.createCallbackHandler('chat', 'qwen4-max');
 
     await runWithLlmUsageContext({ userId: '1002' }, async () => {
       cb.handleLLMStart?.({} as never, ['报销流程是什么'], 'run-est');
@@ -182,19 +187,27 @@ describe('LlmUsageService', () => {
 
   it('assertWithinDailyQuota：未配置不限制，超额抛 429，Redis 不可用 fail-open', async () => {
     const unlimited = makeService({ quota: '0', redisUsed: '999999' });
-    await expect(unlimited.service.assertWithinDailyQuota('1001')).resolves.toBeUndefined();
+    await expect(
+      unlimited.service.assertWithinDailyQuota('1001'),
+    ).resolves.toBeUndefined();
 
     const ok = makeService({ quota: '1000', redisUsed: '999' });
-    await expect(ok.service.assertWithinDailyQuota('1001')).resolves.toBeUndefined();
+    await expect(
+      ok.service.assertWithinDailyQuota('1001'),
+    ).resolves.toBeUndefined();
 
     const exceeded = makeService({ quota: '1000', redisUsed: '1000' });
-    await expect(exceeded.service.assertWithinDailyQuota('1001')).rejects.toMatchObject({
+    await expect(
+      exceeded.service.assertWithinDailyQuota('1001'),
+    ).rejects.toMatchObject({
       status: 429,
       message: expect.stringContaining('今日 AI 问答额度已用完'),
     });
 
     const redisDown = makeService({ quota: '1000', redisAvailable: false });
-    await expect(redisDown.service.assertWithinDailyQuota('1001')).resolves.toBeUndefined();
+    await expect(
+      redisDown.service.assertWithinDailyQuota('1001'),
+    ).resolves.toBeUndefined();
   });
 
   it('getSummary 校对日期跨度并聚合汇总及用户名回填', async () => {
@@ -266,7 +279,10 @@ describe('LlmUsageService', () => {
       totalTokens: 420,
       estimatedCalls: 1,
     });
-    expect(summary.byPurpose[0]).toMatchObject({ purpose: 'chat', totalTokens: 350 });
+    expect(summary.byPurpose[0]).toMatchObject({
+      purpose: 'chat',
+      totalTokens: 350,
+    });
     expect(summary.byDay[0]).toMatchObject({ date: '2026-11-29', calls: 3 });
     expect(summary.topUsers[0]).toEqual({
       userId: '1001',
@@ -280,4 +296,3 @@ describe('LlmUsageService', () => {
     });
   });
 });
-
