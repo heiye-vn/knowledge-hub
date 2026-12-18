@@ -1,10 +1,12 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthUser } from '../auth/auth-user.interface.js';
 import { RoleCode } from '../common/constants/roles.js';
 import { BroadcastNotificationDto, QueryNotificationsDto } from './notification.dto.js';
 import { NotificationService } from './notification.service.js';
+import { NotificationStreamService } from './notification-stream.service.js';
 
 /**
  * 站内通知。
@@ -14,7 +16,10 @@ import { NotificationService } from './notification.service.js';
  */
 @Controller('notifications')
 export class NotificationController {
-  constructor(private readonly notifications: NotificationService) {}
+  constructor(
+    private readonly notifications: NotificationService,
+    private readonly streamService: NotificationStreamService,
+  ) {}
 
   @Get()
   list(@CurrentUser() user: AuthUser, @Query() query: QueryNotificationsDto) {
@@ -28,6 +33,17 @@ export class NotificationController {
   @Get('unread-count')
   unreadCount(@CurrentUser() user: AuthUser) {
     return this.notifications.unreadCount(user.userId);
+  }
+
+  /** SSE 实时推送：首帧下发未读数快照，后续实时推送新通知与未读数变化 */
+  @Get('stream')
+  async stream(
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const { count } = await this.notifications.unreadCount(user.userId);
+    this.streamService.connect(user.userId, req, res, count);
   }
 
   @Post('read-all')

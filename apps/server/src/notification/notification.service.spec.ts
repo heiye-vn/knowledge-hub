@@ -1,9 +1,13 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NotificationService } from './notification.service.js';
-import { NotificationEntity } from './notification.entity.js';
+import type { NotificationStreamService } from './notification-stream.service.js';
 
-function makeService(rows: Array<Record<string, unknown>>, users: Array<Record<string, unknown>> = []) {
+function makeService(
+  rows: Array<Record<string, unknown>>,
+  users: Array<Record<string, unknown>> = [],
+  stream?: Partial<NotificationStreamService>,
+) {
   const store = [...rows];
   let nextId = 1;
   const em = {
@@ -41,7 +45,10 @@ function makeService(rows: Array<Record<string, unknown>>, users: Array<Record<s
       }
     },
   };
-  const service = new NotificationService(em as never);
+  const service = new NotificationService(
+    em as never,
+    stream as NotificationStreamService | undefined,
+  );
   return { service, store, next: () => nextId++ };
 }
 
@@ -138,5 +145,43 @@ describe('NotificationService', () => {
       senderId: '200',
     });
     expect(store).toHaveLength(2);
+  });
+
+  it('新增、广播与已读变更会通过 SSE 推送给在线用户', async () => {
+    const stream = {
+      hasSubscribers: vi.fn((userId: string) => userId === '100'),
+      emitNotification: vi.fn(),
+      emitUnreadCount: vi.fn(),
+    };
+    const { service } = makeService(
+      [],
+      [
+        { id: '100', status: 1 },
+        { id: '200', status: 1 },
+      ],
+      stream,
+    );
+
+    const saved = await service.notify({
+      userId: '100',
+      type: 'comment',
+      title: '新评论',
+    });
+    expect(stream.emitNotification).toHaveBeenCalledWith('100', saved);
+
+    stream.emitNotification.mockClear();
+    await service.broadcast(
+      { title: '公告', content: '升级完成' },
+      { userId: '1', name: '管理员' },
+    );
+    // 仅向在线用户 100 推送，不向离线用户 200 推送
+    expect(stream.emitNotification).toHaveBeenCalledTimes(1);
+    expect(stream.emitNotification.mock.calls[0][0]).toBe('100');
+
+    await service.markRead('100', String(saved!.id));
+    expect(stream.emitUnreadCount).toHaveBeenCalledWith('100', 1);
+
+    await service.markAllRead('100');
+    expect(stream.emitUnreadCount).toHaveBeenCalledWith('100', 0);
   });
 });

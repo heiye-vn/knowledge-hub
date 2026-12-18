@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, List, Space, Tag, Typography, message } from 'antd'
 import { notificationApi } from '../api'
 import { ApiError } from '../api/client'
+import {
+  NOTIFICATION_CHANGED_EVENT,
+  NOTIFICATION_RECEIVED_EVENT,
+  NOTIFICATION_SYNC_EVENT,
+} from '../api/notification-stream'
 import type { NotificationItem } from '../types'
 import { formatTime } from '../utils'
 import { ProfileSubNav } from '../components/ProfileSubNav'
@@ -19,6 +24,7 @@ export default function NotificationsPage() {
   const [items, setItems] = useState<NotificationItem[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const pageRef = useRef(1)
   const [loading, setLoading] = useState(false)
   const pageSize = 20
 
@@ -29,6 +35,7 @@ export default function NotificationsPage() {
       setItems(res.items)
       setTotal(res.total)
       setPage(nextPage)
+      pageRef.current = nextPage
     } catch (error) {
       message.error(error instanceof ApiError ? error.message : '加载失败')
     } finally {
@@ -40,8 +47,32 @@ export default function NotificationsPage() {
     void load(1)
   }, [])
 
+  // 收到 SSE 新通知时即时插入首屏；断线重连后静默同步当前页
+  useEffect(() => {
+    const onReceived = (event: Event) => {
+      const incoming = (event as CustomEvent<NotificationItem>).detail
+      if (!incoming?.id) return
+      setTotal((prev) => prev + 1)
+      if (pageRef.current === 1) {
+        setItems((prev) => {
+          if (prev.some((row) => row.id === incoming.id)) return prev
+          return [incoming, ...prev].slice(0, pageSize)
+        })
+      }
+    }
+    const onSync = () => {
+      void load(pageRef.current)
+    }
+    window.addEventListener(NOTIFICATION_RECEIVED_EVENT, onReceived)
+    window.addEventListener(NOTIFICATION_SYNC_EVENT, onSync)
+    return () => {
+      window.removeEventListener(NOTIFICATION_RECEIVED_EVENT, onReceived)
+      window.removeEventListener(NOTIFICATION_SYNC_EVENT, onSync)
+    }
+  }, [])
+
   function notifyBadgeChanged() {
-    window.dispatchEvent(new Event('kh:notifications-changed'))
+    window.dispatchEvent(new Event(NOTIFICATION_CHANGED_EVENT))
   }
 
   async function open(item: NotificationItem) {

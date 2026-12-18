@@ -8,6 +8,12 @@ import {
 } from '@ant-design/icons'
 import { Avatar, Badge, Button, Dropdown, Layout, Tag, Tooltip } from 'antd'
 import { authApi, notificationApi, teamApi } from '../api'
+import {
+  NOTIFICATION_CHANGED_EVENT,
+  NOTIFICATION_RECEIVED_EVENT,
+  NOTIFICATION_SYNC_EVENT,
+  subscribeNotifications,
+} from '../api/notification-stream'
 import { clearAuth, updateUser, useAuth } from '../auth'
 import { BrandLogo } from '../components/BrandLogo'
 import { KhIcon, type KhIconName } from '../components/icons'
@@ -78,24 +84,41 @@ export default function AppLayout() {
     teamApi.mine().then(setMyTeams).catch(() => setMyTeams([]))
   }, [])
 
-  // 未读角标：30s 轮询 + 通知页已读后主动广播刷新
+  // 未读角标：SSE 实时推送 + 断线兜底事件刷新（按登录用户保持单条长连接，不随路由切换重连）
   useEffect(() => {
-    let timer = 0
+    if (!user?.userId) {
+      setUnread(0)
+      return
+    }
     const loadUnread = () => {
       notificationApi
         .unreadCount()
         .then((res) => setUnread(res.count))
         .catch(() => undefined)
     }
-    loadUnread()
-    timer = window.setInterval(loadUnread, 30000)
-    const onChange = () => loadUnread()
-    window.addEventListener('kh:notifications-changed', onChange)
+    const stopStream = subscribeNotifications({
+      onSnapshot: (count, isReconnect) => {
+        setUnread(count)
+        if (isReconnect) {
+          window.dispatchEvent(new Event(NOTIFICATION_SYNC_EVENT))
+        }
+      },
+      onNotification: (notification) => {
+        setUnread((prev) => prev + 1)
+        window.dispatchEvent(
+          new CustomEvent(NOTIFICATION_RECEIVED_EVENT, { detail: notification }),
+        )
+      },
+      onUnread: (count) => {
+        setUnread(count)
+      },
+    })
+    window.addEventListener(NOTIFICATION_CHANGED_EVENT, loadUnread)
     return () => {
-      window.clearInterval(timer)
-      window.removeEventListener('kh:notifications-changed', onChange)
+      stopStream()
+      window.removeEventListener(NOTIFICATION_CHANGED_EVENT, loadUnread)
     }
-  }, [location.pathname])
+  }, [user?.userId])
 
   const workspaceItems = useMemo<NavEntry[]>(() => {
     const items: NavEntry[] = [

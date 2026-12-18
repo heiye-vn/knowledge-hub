@@ -4030,7 +4030,30 @@
                 "unread-count"
               ]
             },
-            "description": "顶栏铃铛角标使用；前端 30s 轮询 + 已读后广播事件即时刷新。"
+            "description": "获取当前用户未读通知数；实时角标主链路已切至 SSE（GET /notifications/stream），本接口保留用于主动查询与断线兜底。"
+          }
+        },
+        {
+          "name": "实时通知推送（SSE）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "text/event-stream"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/notifications/stream",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "notifications",
+                "stream"
+              ]
+            },
+            "description": "站内通知实时推送（text/event-stream），通过 Authorization Bearer 鉴权。建连首帧下发 event: snapshot（{\"unreadCount\": n}）；收到新通知推送 event: notification（{\"notification\": {...}}）；已读状态变更推送 event: unread（{\"unreadCount\": n}）；每 25s 发送 `: ping` 心跳注释帧。单用户最多保持 5 条并发连接。"
           }
         },
         {

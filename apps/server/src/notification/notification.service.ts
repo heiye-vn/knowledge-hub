@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
 import { EntityManager, In } from 'typeorm';
 import type { FindOptionsWhere } from 'typeorm';
@@ -6,6 +11,7 @@ import { nextSnowflakeId } from '../common/snowflake-id.js';
 import { UserEntity } from '../user/entities/user.entity.js';
 import { NotificationEntity } from './notification.entity.js';
 import { BroadcastNotificationDto } from './notification.dto.js';
+import { NotificationStreamService } from './notification-stream.service.js';
 
 /** 单次 INSERT 的通知条数上限，避免管理员广播时拼出超大 SQL */
 const BROADCAST_CHUNK_SIZE = 500;
@@ -23,11 +29,14 @@ export type NotifyInput = {
 /** 站内通知：互动通知（点赞/评论）+ 管理员广播 */
 @Injectable()
 export class NotificationService {
-  constructor(@InjectEntityManager() private readonly em: EntityManager) {}
+  constructor(
+    @InjectEntityManager() private readonly em: EntityManager,
+    @Optional() private readonly stream?: NotificationStreamService,
+  ) {}
 
   async notify(input: NotifyInput) {
     if (!input.userId) return null;
-    return this.em.save(
+    const saved = await this.em.save(
       this.em.create(NotificationEntity, {
         id: nextSnowflakeId(),
         userId: input.userId,
@@ -40,6 +49,8 @@ export class NotificationService {
         isRead: false,
       }),
     );
+    this.stream?.emitNotification(saved.userId, saved);
+    return saved;
   }
 
   /**
@@ -87,6 +98,10 @@ export class NotificationService {
     if (!row.isRead) {
       row.isRead = true;
       await this.em.save(row);
+      if (this.stream?.hasSubscribers(userId)) {
+        const { count } = await this.unreadCount(userId);
+        this.stream.emitUnreadCount(userId, count);
+      }
     }
     return row;
   }
@@ -97,6 +112,9 @@ export class NotificationService {
       { userId, isRead: false },
       { isRead: true },
     );
+    if (this.stream?.hasSubscribers(userId)) {
+      this.stream.emitUnreadCount(userId, 0);
+    }
     return { ok: true };
   }
 
@@ -131,7 +149,16 @@ export class NotificationService {
       }),
     );
     for (let index = 0; index < rows.length; index += BROADCAST_CHUNK_SIZE) {
-      await this.em.save(rows.slice(index, index + BROADCAST_CHUNK_SIZE));
+      const savedChunk = await this.em.save(
+        rows.slice(index, index + BROADCAST_CHUNK_SIZE),
+      );
+      if (this.stream) {
+        for (const row of savedChunk) {
+          if (this.stream.hasSubscribers(row.userId)) {
+            this.stream.emitNotification(row.userId, row);
+          }
+        }
+      }
     }
     return { count: rows.length };
   }
